@@ -1,0 +1,4 @@
+# Google AdMob app-ads.txt 임시 템플릿
+# 1. 아래 pub-0000000000000000 을 AdMob 콘솔(계정 > 계정 정보)의 실제 게시자 ID로 교체하세요.
+# 2. Google Play 스토어 앱 등록정보에 입력한 '개발자 웹사이트' 루트 경로(예: https://yourdomain.com/app-ads.txt)에 업로드하세요.
+google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0

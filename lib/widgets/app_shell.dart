@@ -1,0 +1,514 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../data/planner_storage.dart';
+import '../features/calculator/calculator_screen.dart';
+import '../features/planner/planner_screen.dart';
+import '../features/planner/widgets/create_session_sheet.dart';
+import '../models/csat_schedule.dart';
+import '../models/daily_planner_page.dart';
+import '../models/exam_info.dart';
+import '../models/exam_session.dart';
+import '../models/study_log_entry.dart';
+import '../models/study_subject.dart';
+import '../services/dnd_service.dart';
+import '../theme/app_colors.dart';
+import '../theme/app_text_styles.dart';
+import '../utils/focus_time_formatter.dart';
+import 'ad_banner_slot.dart';
+
+/// 하단 2개 탭과 50px 배너 광고 슬롯을 포함하고
+/// 다중 시험 세션, 순공시간, 날짜별 공부 기록 상태를 공유하는 앱 셸.
+class AppShell extends StatefulWidget {
+  const AppShell({
+    super.key,
+    required this.storage,
+    this.enableMobileAds = true,
+    this.clock,
+    this.dndService,
+    this.isDarkMode = true,
+    this.onToggleThemeMode,
+  });
+
+  final PlannerStorage storage;
+  final bool enableMobileAds;
+  final DateTime Function()? clock;
+  final DndService? dndService;
+  final bool isDarkMode;
+  final VoidCallback? onToggleThemeMode;
+
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  static int _idSequence = 0;
+
+  int _currentIndex = 0;
+  List<ExamSession> _sessions = <ExamSession>[
+    ExamSession(
+      id: PlannerStorage.defaultSessionId,
+      examInfo: ExamInfo(),
+    ),
+  ];
+  String _activeSessionId = PlannerStorage.defaultSessionId;
+  List<StudyLogEntry> _studyLogs = const <StudyLogEntry>[];
+  Map<String, int> _dailyFocusSeconds = const <String, int>{};
+  Map<String, DailyPlannerPage> _dailyPages = const <String, DailyPlannerPage>{};
+  CsatSettings _csatSettings = const CsatSettings();
+  late DateTime _selectedDate;
+  bool _isLoading = true;
+
+  DndService get _dndService => widget.dndService ?? const PlatformDndService();
+
+  DateTime _now() => (widget.clock ?? DateTime.now)();
+
+  String get _selectedDateKey => focusDateKey(_selectedDate);
+
+  bool get _isSelectedDateToday => _selectedDateKey == focusDateKey(_now());
+
+  int get _selectedDateFocusSeconds =>
+      _dailyFocusSeconds[_selectedDateKey] ?? 0;
+
+  DailyPlannerPage get _selectedDailyPage =>
+      _dailyPages[_selectedDateKey] ??
+      DailyPlannerPage(dateKey: _selectedDateKey);
+
+  ExamSession get _activeSession {
+    for (final session in _sessions) {
+      if (session.id == _activeSessionId) {
+        return session;
+      }
+    }
+    return _sessions.first;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedDate = normalizePlannerDate(_now());
+    _loadData();
+  }
+
+  Future<void> _loadData() async {
+    final loadedSessions = await widget.storage.loadSessions();
+    final loadedActiveId =
+        await widget.storage.loadActiveSessionId(loadedSessions);
+    final loadedLogs = await widget.storage.loadStudyLogs();
+    final loadedDailyFocus = await widget.storage.loadDailyFocusSeconds();
+    final loadedDailyPages = await widget.storage.loadDailyPlannerPages();
+    final loadedCsatSettings = await widget.storage.loadCsatSettings();
+    if (!mounted) return;
+    setState(() {
+      _sessions = loadedSessions;
+      _activeSessionId = loadedActiveId;
+      _studyLogs = loadedLogs;
+      _dailyFocusSeconds = loadedDailyFocus;
+      _dailyPages = loadedDailyPages;
+      _csatSettings = loadedCsatSettings;
+      _isLoading = false;
+    });
+  }
+
+  String _nextId(String prefix) {
+    _idSequence++;
+    return '${prefix}_${DateTime.now().microsecondsSinceEpoch}_$_idSequence';
+  }
+
+  Future<void> _selectSession(String sessionId) async {
+    if (_activeSessionId == sessionId) return;
+    setState(() => _activeSessionId = sessionId);
+    await widget.storage.saveActiveSessionId(sessionId);
+  }
+
+  Future<void> _openCreateSession() async {
+    final current = _activeSession;
+    final result = await showCreateSessionSheet(
+      context,
+      hasExistingSubjects: current.subjects.isNotEmpty,
+    );
+    if (result == null || !mounted) return;
+
+    final copiedSubjects = result.copySubjects
+        ? current.subjects
+            .map(
+              (item) => StudySubject(
+                id: _nextId('subj'),
+                name: item.name,
+                credits: item.credits,
+                targetGrade: item.targetGrade,
+                scopeMemo: item.scopeMemo,
+                colorIndex: item.colorIndex,
+              ),
+            )
+            .toList(growable: false)
+        : const <StudySubject>[];
+
+    final newSession = ExamSession(
+      id: _nextId('session'),
+      examInfo: result.examInfo,
+      subjects: copiedSubjects,
+    );
+
+    final updatedSessions = <ExamSession>[..._sessions, newSession];
+    setState(() {
+      _sessions = updatedSessions;
+      _activeSessionId = newSession.id;
+    });
+    await widget.storage.saveSessions(updatedSessions);
+    await widget.storage.saveActiveSessionId(newSession.id);
+  }
+
+  Future<void> _deleteActiveSession() async {
+    if (_sessions.length <= 1) return;
+    final updatedSessions = _sessions
+        .where((item) => item.id != _activeSession.id)
+        .toList(growable: false);
+    final nextActiveId = updatedSessions.first.id;
+    setState(() {
+      _sessions = updatedSessions;
+      _activeSessionId = nextActiveId;
+    });
+    await widget.storage.saveSessions(updatedSessions);
+    await widget.storage.saveActiveSessionId(nextActiveId);
+  }
+
+  Future<void> _saveActiveSession(ExamSession updatedSession) async {
+    final updatedSessions = _sessions
+        .map((item) => item.id == updatedSession.id ? updatedSession : item)
+        .toList(growable: false);
+    setState(() => _sessions = updatedSessions);
+    await widget.storage.saveSessions(updatedSessions);
+  }
+
+  Future<void> _saveExamInfo(ExamInfo info) async {
+    await _saveActiveSession(_activeSession.copyWith(examInfo: info));
+  }
+
+  Future<void> _addSubject(StudySubject created) async {
+    final current = _activeSession;
+    final updatedSubjects = <StudySubject>[...current.subjects, created];
+    await _saveActiveSession(current.copyWith(subjects: updatedSubjects));
+  }
+
+  Future<void> _updateSubject(StudySubject updated) async {
+    final current = _activeSession;
+    final updatedSubjects = current.subjects
+        .map((item) => item.id == updated.id ? updated : item)
+        .toList(growable: false);
+    await _saveActiveSession(current.copyWith(subjects: updatedSubjects));
+  }
+
+  Future<void> _toggleStudyStep(
+    StudySubject original,
+    String stepLabel,
+    StudySubject updated,
+    bool isNowDone,
+  ) async {
+    await _updateSubject(updated);
+    if (!isNowDone) return;
+
+    final entry = StudyLogEntry(
+      id: _nextId('log'),
+      sessionId: _activeSession.id,
+      sessionTitle: _activeSession.displayTitle,
+      subjectId: original.id,
+      subjectName: original.name,
+      actionLabel: '$stepLabel 완료',
+      recordedAt: _now(),
+    );
+    await _addStudyLog(entry);
+  }
+
+  Future<void> _recordFocusSession(
+    StudySubject subject,
+    int elapsedSeconds,
+  ) async {
+    if (elapsedSeconds <= 0) return;
+
+    final now = _now();
+    final todayKey = focusDateKey(now);
+    final updatedDaily = Map<String, int>.from(_dailyFocusSeconds);
+    updatedDaily[todayKey] = (updatedDaily[todayKey] ?? 0) + elapsedSeconds;
+
+    final current = _activeSession;
+    final updatedSubjects = current.subjects
+        .map(
+          (item) => item.id == subject.id
+              ? item.copyWith(focusSeconds: item.focusSeconds + elapsedSeconds)
+              : item,
+        )
+        .toList(growable: false);
+    final updatedSession = current.copyWith(subjects: updatedSubjects);
+    final updatedSessions = _sessions
+        .map((item) => item.id == updatedSession.id ? updatedSession : item)
+        .toList(growable: false);
+
+    final focusLog = StudyLogEntry(
+      id: _nextId('log'),
+      sessionId: current.id,
+      sessionTitle: current.displayTitle,
+      subjectId: subject.id,
+      subjectName: subject.name,
+      actionLabel: '순공 완료',
+      memo: '${formatFocusKoreanDuration(elapsedSeconds)} 집중',
+      studyMinutes: elapsedSeconds >= 60 ? (elapsedSeconds / 60).round() : null,
+      recordedAt: now,
+    );
+    final updatedLogs = <StudyLogEntry>[focusLog, ..._studyLogs];
+
+    setState(() {
+      _dailyFocusSeconds = updatedDaily;
+      _sessions = updatedSessions;
+      _studyLogs = updatedLogs;
+    });
+
+    await widget.storage.saveDailyFocusSeconds(updatedDaily);
+    await widget.storage.saveSessions(updatedSessions);
+    await widget.storage.saveStudyLogs(updatedLogs);
+  }
+
+  Future<void> _deleteSubject(String subjectId) async {
+    final current = _activeSession;
+    final updatedSubjects = current.subjects
+        .where((item) => item.id != subjectId)
+        .toList(growable: false);
+    await _saveActiveSession(current.copyWith(subjects: updatedSubjects));
+  }
+
+  Future<void> _addStudyLog(StudyLogEntry entry) async {
+    final updatedLogs = <StudyLogEntry>[entry, ..._studyLogs];
+    setState(() => _studyLogs = updatedLogs);
+    await widget.storage.saveStudyLogs(updatedLogs);
+  }
+
+  Future<void> _deleteStudyLog(String logId) async {
+    final updatedLogs =
+        _studyLogs.where((item) => item.id != logId).toList(growable: false);
+    setState(() => _studyLogs = updatedLogs);
+    await widget.storage.saveStudyLogs(updatedLogs);
+  }
+
+  void _shiftSelectedDate(int deltaDays) {
+    setState(() {
+      _selectedDate = normalizePlannerDate(
+        _selectedDate.add(Duration(days: deltaDays)),
+      );
+    });
+  }
+
+  void _selectDate(DateTime date) {
+    setState(() {
+      _selectedDate = normalizePlannerDate(date);
+    });
+  }
+
+  void _jumpToToday() {
+    _selectDate(_now());
+  }
+
+  Future<void> _saveDailyPage(DailyPlannerPage page) async {
+    final nextPages = Map<String, DailyPlannerPage>.from(_dailyPages);
+    if (page.isEmpty) {
+      nextPages.remove(page.dateKey);
+    } else {
+      nextPages[page.dateKey] = page;
+    }
+    setState(() => _dailyPages = nextPages);
+    await widget.storage.saveDailyPlannerPages(nextPages);
+  }
+
+  Future<void> _saveDailyQuote(String quote) async {
+    await _saveDailyPage(_selectedDailyPage.copyWith(quote: quote));
+  }
+
+  Future<void> _addDailyTask(DailyTaskItem task) async {
+    final currentPage = _selectedDailyPage;
+    final nextTasks = <DailyTaskItem>[...currentPage.tasks, task];
+    await _saveDailyPage(currentPage.copyWith(tasks: nextTasks));
+  }
+
+  Future<void> _toggleDailyTask(String taskId) async {
+    final currentPage = _selectedDailyPage;
+    final nextTasks = currentPage.tasks
+        .map(
+          (item) =>
+              item.id == taskId ? item.copyWith(isDone: !item.isDone) : item,
+        )
+        .toList(growable: false);
+    await _saveDailyPage(currentPage.copyWith(tasks: nextTasks));
+  }
+
+  Future<void> _deleteDailyTask(String taskId) async {
+    final currentPage = _selectedDailyPage;
+    final nextTasks = currentPage.tasks
+        .where((item) => item.id != taskId)
+        .toList(growable: false);
+    await _saveDailyPage(currentPage.copyWith(tasks: nextTasks));
+  }
+
+  Future<void> _toggleDailyTimeSlot(int slotIndex) async {
+    await _saveDailyPage(_selectedDailyPage.toggleTimeSlot(slotIndex));
+  }
+
+  Future<void> _updateCsatSettings(CsatSettings updated) async {
+    setState(() => _csatSettings = updated);
+    await widget.storage.saveCsatSettings(updated);
+  }
+
+  Future<void> _recordCsatSession(
+    CsatPeriod period,
+    int elapsedSeconds,
+  ) async {
+    if (elapsedSeconds <= 0) return;
+
+    final now = _now();
+    final todayKey = focusDateKey(now);
+    final updatedDaily = Map<String, int>.from(_dailyFocusSeconds);
+    updatedDaily[todayKey] = (updatedDaily[todayKey] ?? 0) + elapsedSeconds;
+
+    final activePreset = _csatSettings.activePreset;
+    final updatedSettings = _csatSettings.markCompleted(todayKey, period.id);
+    final csatLog = StudyLogEntry(
+      id: _nextId('log'),
+      sessionId: _activeSession.id,
+      sessionTitle: '${activePreset.name} 대비모드',
+      subjectId: 'csat_${period.id}',
+      subjectName: '${period.periodLabel} ${period.subjectName}',
+      actionLabel: activePreset.id == 'csat'
+          ? '수능 실전'
+          : '${activePreset.name} 실전',
+      memo: '${formatFocusKoreanDuration(elapsedSeconds)} 응시',
+      studyMinutes: elapsedSeconds >= 60 ? (elapsedSeconds / 60).round() : null,
+      recordedAt: now,
+    );
+    final updatedLogs = <StudyLogEntry>[csatLog, ..._studyLogs];
+
+    setState(() {
+      _dailyFocusSeconds = updatedDaily;
+      _csatSettings = updatedSettings;
+      _studyLogs = updatedLogs;
+    });
+
+    await widget.storage.saveDailyFocusSeconds(updatedDaily);
+    await widget.storage.saveCsatSettings(updatedSettings);
+    await widget.storage.saveStudyLogs(updatedLogs);
+  }
+
+  void _onTabSelected(int index) {
+    if (_currentIndex == index) return;
+    HapticFeedback.lightImpact();
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _currentIndex = index);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return GestureDetector(
+      onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+      child: Scaffold(
+        backgroundColor: palette.background,
+        resizeToAvoidBottomInset: false,
+        body: IndexedStack(
+          index: _currentIndex,
+          children: <Widget>[
+            PlannerScreen(
+              sessions: _sessions,
+              activeSession: _activeSession,
+              studyLogs: _studyLogs,
+              selectedDate: _selectedDate,
+              isSelectedDateToday: _isSelectedDateToday,
+              dailyPage: _selectedDailyPage,
+              dailyPages: _dailyPages,
+              selectedDateFocusSeconds: _selectedDateFocusSeconds,
+              dailyFocusSeconds: _dailyFocusSeconds,
+              clock: widget.clock,
+              dndService: _dndService,
+              csatSettings: _csatSettings,
+              isDarkMode: widget.isDarkMode,
+              onToggleThemeMode: widget.onToggleThemeMode,
+              isLoading: _isLoading,
+              onSelectSession: _selectSession,
+              onCreateSession: _openCreateSession,
+              onSaveExamInfo: _saveExamInfo,
+              onDeleteActiveSession: _deleteActiveSession,
+              onAddSubject: _addSubject,
+              onUpdateSubject: _updateSubject,
+              onToggleStudyStep: _toggleStudyStep,
+              onDeleteSubject: _deleteSubject,
+              onAddStudyLog: _addStudyLog,
+              onDeleteStudyLog: _deleteStudyLog,
+              onSaveFocusSession: _recordFocusSession,
+              onPrevDate: () => _shiftSelectedDate(-1),
+              onNextDate: () => _shiftSelectedDate(1),
+              onSelectDate: _selectDate,
+              onJumpToday: _jumpToToday,
+              onSaveDailyQuote: _saveDailyQuote,
+              onAddDailyTask: _addDailyTask,
+              onToggleDailyTask: _toggleDailyTask,
+              onDeleteDailyTask: _deleteDailyTask,
+              onToggleDailyTimeSlot: _toggleDailyTimeSlot,
+              onUpdateCsatSettings: _updateCsatSettings,
+              onSaveCsatSession: _recordCsatSession,
+            ),
+            CalculatorScreen(
+              sessions: _sessions,
+              activeSession: _activeSession,
+              isLoading: _isLoading,
+              onSelectSession: _selectSession,
+              onCreateSession: _openCreateSession,
+              onAddSubject: _addSubject,
+              onUpdateSubject: _updateSubject,
+              isDarkMode: widget.isDarkMode,
+              onToggleThemeMode: widget.onToggleThemeMode,
+            ),
+          ],
+        ),
+        bottomNavigationBar: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            AdBannerSlot(enableMobileAds: widget.enableMobileAds),
+            Container(
+              decoration: BoxDecoration(
+                color: palette.surface,
+                border: Border(
+                  top: BorderSide(color: palette.border, width: 1),
+                ),
+              ),
+              child: SafeArea(
+                top: false,
+                child: BottomNavigationBar(
+                  currentIndex: _currentIndex,
+                  onTap: _onTabSelected,
+                  type: BottomNavigationBarType.fixed,
+                  backgroundColor: palette.surface,
+                  elevation: 0,
+                  selectedItemColor: palette.primary,
+                  unselectedItemColor: palette.textSecondary,
+                  selectedLabelStyle: AppTextStyles.caption(context).copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: palette.primary,
+                  ),
+                  unselectedLabelStyle: AppTextStyles.caption(context),
+                  items: const <BottomNavigationBarItem>[
+                    BottomNavigationBarItem(
+                      icon: Icon(Icons.fact_check_outlined),
+                      activeIcon: Icon(Icons.fact_check),
+                      label: '시험 회독 플래너',
+                    ),
+                    BottomNavigationBarItem(
+                      icon: Icon(Icons.calculate_outlined),
+                      activeIcon: Icon(Icons.calculate),
+                      label: '5등급제 내신 계산기',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

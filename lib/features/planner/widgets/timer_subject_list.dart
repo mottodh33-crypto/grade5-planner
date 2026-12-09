@@ -1,0 +1,283 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../models/study_subject.dart';
+import '../../../theme/app_colors.dart';
+import '../../../theme/app_text_styles.dart';
+import '../../../theme/app_tokens.dart';
+import '../../../utils/focus_time_formatter.dart';
+import '../../../widgets/flat_card.dart';
+
+/// 열품타(YPT) 타이머 서브탭의 과목별 원형 시작 버튼 · 누적 시간 리스트.
+class TimerSubjectList extends StatelessWidget {
+  const TimerSubjectList({
+    super.key,
+    required this.subjects,
+    required this.onAddSubject,
+    required this.onStartFocus,
+    required this.onEditSubject,
+    required this.onDeleteSubject,
+    required this.onOpenTextbookTab,
+  });
+
+  final List<StudySubject> subjects;
+  final VoidCallback onAddSubject;
+  final ValueChanged<StudySubject> onStartFocus;
+  final ValueChanged<StudySubject> onEditSubject;
+  final ValueChanged<StudySubject> onDeleteSubject;
+  final VoidCallback onOpenTextbookTab;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        if (subjects.isEmpty)
+          FlatCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: palette.primaryTint,
+                    borderRadius: BorderRadius.circular(AppRadius.control),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    Icons.play_circle_outline,
+                    size: 22,
+                    color: palette.primary,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sectionGap),
+                Text(
+                  '등록된 시험 과목이 없어요',
+                  style: AppTextStyles.title(context),
+                ),
+                const SizedBox(height: AppSpacing.elementGap),
+                Text(
+                  '과목을 추가하면 타이머 측정, 교재 회독 체크, 5등급제 내신 계산기가 하나로 연동됩니다.',
+                  style: AppTextStyles.body(context),
+                ),
+                const SizedBox(height: AppSpacing.sectionGap),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    key: const Key('empty_add_subject_button'),
+                    onPressed: onAddSubject,
+                    child: const Text('+ 첫 과목 추가하기'),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          FlatCard(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: <Widget>[
+                for (var i = 0; i < subjects.length; i++) ...<Widget>[
+                  if (i > 0)
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: palette.border,
+                    ),
+                  _TimerSubjectRow(
+                    subject: subjects[i],
+                    onStartFocus: () => onStartFocus(subjects[i]),
+                    onEdit: () => onEditSubject(subjects[i]),
+                    onDelete: () => onDeleteSubject(subjects[i]),
+                    onOpenTextbookTab: onOpenTextbookTab,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        const SizedBox(height: AppSpacing.elementGap),
+        Material(
+          color: palette.surfaceElevated,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          child: InkWell(
+            key: const Key('add_subject_button'),
+            onTap: () {
+              HapticFeedback.lightImpact();
+              onAddSubject();
+            },
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                border: Border.all(color: palette.border, width: 1),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(
+                    Icons.edit_outlined,
+                    size: 15,
+                    color: palette.textSecondary,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '과목 추가',
+                    style: AppTextStyles.caption(context).copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: palette.textBody,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TimerSubjectRow extends StatelessWidget {
+  const _TimerSubjectRow({
+    required this.subject,
+    required this.onStartFocus,
+    required this.onEdit,
+    required this.onDelete,
+    required this.onOpenTextbookTab,
+  });
+
+  final StudySubject subject;
+  final VoidCallback onStartFocus;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+  final VoidCallback onOpenTextbookTab;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final accent = AppSubjectColors.at(subject.colorIndex);
+    final hasMemo = subject.scopeMemo.trim().isNotEmpty;
+
+    return Padding(
+      key: Key('timer_subject_row_${subject.id}'),
+      padding: const EdgeInsets.fromLTRB(16, 14, 6, 14),
+      child: Row(
+        children: <Widget>[
+          Material(
+            color: accent,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: Key('start_focus_${subject.id}'),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                onStartFocus();
+              },
+              child: const SizedBox(
+                width: 40,
+                height: 40,
+                child: Icon(
+                  Icons.play_arrow_rounded,
+                  size: 24,
+                  color: Color(0xFFFFFFFF),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: InkWell(
+              onTap: onOpenTextbookTab,
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      subject.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.bodySemiBold(context)
+                          .copyWith(fontSize: 15),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${subject.credits}학점 · 목표 ${subject.targetGrade}등급 · 회독 ${subject.completedCount}/${StudySubject.totalSteps}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.tabular(
+                        AppTextStyles.caption(context),
+                      ),
+                    ),
+                    if (hasMemo) ...<Widget>[
+                      const SizedBox(height: 2),
+                      Text(
+                        subject.scopeMemo.trim(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.caption(context).copyWith(
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            formatFocusHms(subject.focusSeconds),
+            key: Key('subject_focus_time_${subject.id}'),
+            style: AppTextStyles.tabular(
+              AppTextStyles.bodySemiBold(context).copyWith(
+                fontSize: 15,
+                color: subject.focusSeconds > 0
+                    ? palette.textPrimary
+                    : palette.textSecondary,
+              ),
+            ),
+          ),
+          PopupMenuButton<String>(
+            key: Key('subject_menu_${subject.id}'),
+            tooltip: '과목 메뉴',
+            icon: Icon(
+              Icons.more_vert,
+              size: 18,
+              color: palette.textSecondary,
+            ),
+            onSelected: (value) {
+              HapticFeedback.lightImpact();
+              if (value == 'edit') {
+                onEdit();
+              } else if (value == 'textbook') {
+                onOpenTextbookTab();
+              } else if (value == 'delete') {
+                onDelete();
+              }
+            },
+            itemBuilder: (context) => const <PopupMenuEntry<String>>[
+              PopupMenuItem<String>(
+                value: 'textbook',
+                child: Text('교재 · 회독 체크'),
+              ),
+              PopupMenuItem<String>(
+                value: 'edit',
+                child: Text('과목 수정'),
+              ),
+              PopupMenuItem<String>(
+                value: 'delete',
+                child: Text('과목 삭제'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

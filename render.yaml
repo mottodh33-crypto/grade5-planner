@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: grade5-planner
+    runtime: static
+    buildCommand: ""
+    staticPublishPath: ./web_dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

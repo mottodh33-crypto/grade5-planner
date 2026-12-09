@@ -1,0 +1,1946 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:grade5_planner/data/planner_storage.dart';
+import 'package:grade5_planner/main.dart';
+import 'package:grade5_planner/models/csat_schedule.dart';
+import 'package:grade5_planner/models/daily_planner_page.dart';
+import 'package:grade5_planner/models/exam_info.dart';
+import 'package:grade5_planner/models/exam_session.dart';
+import 'package:grade5_planner/models/grade_summary.dart';
+import 'package:grade5_planner/models/study_log_entry.dart';
+import 'package:grade5_planner/models/study_subject.dart';
+import 'package:grade5_planner/services/dnd_service.dart';
+import 'package:grade5_planner/utils/focus_time_formatter.dart';
+import 'package:grade5_planner/utils/yearly_rgb_palette.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+  });
+
+  test('ExamInfo D-Day 계산 및 날짜 포맷을 정확히 반환한다', () {
+    final baseDay = DateTime(2026, 11, 24, 15, 30);
+    final futureExam = ExamInfo(
+      title: '2학기 기말고사',
+      examDate: DateTime(2026, 12, 8),
+    );
+    final todayExam = ExamInfo(
+      title: '오늘 시험',
+      examDate: DateTime(2026, 11, 24),
+    );
+    final pastExam = ExamInfo(
+      title: '지난 시험',
+      examDate: DateTime(2026, 11, 20),
+    );
+
+    expect(futureExam.dDayLabel(baseDay), 'D-14');
+    expect(futureExam.formattedDate, '2026.12.08');
+    expect(todayExam.dDayLabel(baseDay), 'D-Day');
+    expect(pastExam.dDayLabel(baseDay), 'D+4');
+  });
+
+  test('5등급제 경계값(10/34/66/90/100%) 및 입력 예외 방어 로직을 검증한다', () {
+    StudySubject makeRanked(
+      int total,
+      int rank, {
+      int credits = 4,
+      int target = 2,
+    }) {
+      return StudySubject(
+        id: 's_${total}_$rank',
+        name: '테스트',
+        credits: credits,
+        targetGrade: target,
+        totalStudents: total,
+        myRank: rank,
+      );
+    }
+
+    expect(makeRanked(100, 10).estimatedGrade, 1);
+    expect(makeRanked(100, 10).topPercentile, 10.0);
+    expect(makeRanked(200, 21).estimatedGrade, 2); // 10.5%
+    expect(makeRanked(100, 34).estimatedGrade, 2); // 34.0%
+    expect(makeRanked(200, 69).estimatedGrade, 3); // 34.5%
+    expect(makeRanked(100, 66).estimatedGrade, 3); // 66.0%
+    expect(makeRanked(200, 133).estimatedGrade, 4); // 66.5%
+    expect(makeRanked(100, 90).estimatedGrade, 4); // 90.0%
+    expect(makeRanked(200, 181).estimatedGrade, 5); // 90.5%
+    expect(makeRanked(100, 100).estimatedGrade, 5); // 100.0%
+
+    final zeroStudents = makeRanked(0, 1);
+    expect(zeroStudents.estimatedGrade, isNull);
+    expect(zeroStudents.rankValidationError, '수강자 수는 1명 이상 입력해 주세요');
+
+    final zeroRank = makeRanked(100, 0);
+    expect(zeroRank.estimatedGrade, isNull);
+    expect(zeroRank.rankValidationError, '내 석차는 1등 이상 입력해 주세요');
+
+    final overRank = makeRanked(100, 120);
+    expect(overRank.estimatedGrade, isNull);
+    expect(overRank.rankValidationError, '내 석차는 수강자 수(100명) 이하로 입력해 주세요');
+
+    const badScore = StudySubject(
+      id: 'bad_score',
+      name: '과학',
+      credits: 3,
+      targetGrade: 2,
+      rawScore: 105,
+      subjectAverage: 70,
+    );
+    expect(badScore.scoreValidationError, '원점수는 0~100 사이로 입력해 주세요');
+    expect(badScore.scoreDiffFromAverage, isNull);
+
+    const blankSubject = StudySubject(
+      id: 'blank',
+      name: '한국사',
+      credits: 3,
+      targetGrade: 2,
+    );
+    final zeroCredit = makeRanked(100, 10, credits: 0, target: 1);
+
+    final summary = GradeSummary.fromSubjects(<StudySubject>[
+      makeRanked(100, 10, credits: 4, target: 2),
+      makeRanked(100, 50, credits: 2, target: 1),
+      blankSubject,
+      overRank,
+      zeroCredit,
+    ]);
+
+    expect(summary.totalSubjectCount, 5);
+    expect(summary.calculatedSubjectCount, 2);
+    expect(summary.totalCalculatedCredits, 6);
+    expect(summary.weightedAverageGrade, closeTo(10 / 6, 0.0001));
+    expect(summary.achievedTargetCount, 1);
+  });
+
+  test('StudyLogStats 연속 공부일 및 다중 시험 GradeSummary.fromSessions 집계를 검증한다', () {
+    final now = DateTime(2026, 11, 24, 18, 0);
+    final logs = <StudyLogEntry>[
+      StudyLogEntry(
+        id: 'l1',
+        sessionId: 's1',
+        sessionTitle: '중간고사',
+        subjectName: '수학',
+        actionLabel: '1회독 완료',
+        recordedAt: DateTime(2026, 11, 24, 10, 0),
+      ),
+      StudyLogEntry(
+        id: 'l2',
+        sessionId: 's1',
+        sessionTitle: '중간고사',
+        subjectName: '영어',
+        actionLabel: '공부 기록',
+        studyMinutes: 50,
+        recordedAt: DateTime(2026, 11, 23, 21, 0),
+      ),
+      StudyLogEntry(
+        id: 'l3',
+        sessionId: 's1',
+        sessionTitle: '중간고사',
+        subjectName: '국어',
+        actionLabel: '2회독 완료',
+        studyMinutes: 40,
+        recordedAt: DateTime(2026, 11, 22, 19, 0),
+      ),
+      StudyLogEntry(
+        id: 'l4',
+        sessionId: 's1',
+        sessionTitle: '중간고사',
+        subjectName: '국어',
+        actionLabel: '1회독 완료',
+        recordedAt: DateTime(2026, 11, 20, 15, 0), // 하루 공백으로 연속일 끊김
+      ),
+    ];
+
+    final stats = StudyLogStats.fromLogs(logs, now: now);
+    expect(stats.totalLogCount, 4);
+    expect(stats.totalStudyDays, 4);
+    expect(stats.currentStreakDays, 3);
+    expect(stats.totalStudyMinutes, 90);
+
+    final cumulative = GradeSummary.fromSessions(<ExamSession>[
+      ExamSession(
+        id: 's1',
+        examInfo: ExamInfo(title: '1학기 중간고사'),
+        subjects: const <StudySubject>[
+          StudySubject(
+            id: 'a',
+            name: '수학',
+            credits: 4,
+            targetGrade: 2,
+            totalStudents: 100,
+            myRank: 10, // 1등급
+          ),
+        ],
+      ),
+      ExamSession(
+        id: 's2',
+        examInfo: ExamInfo(title: '1학기 기말고사'),
+        subjects: const <StudySubject>[
+          StudySubject(
+            id: 'b',
+            name: '수학',
+            credits: 4,
+            targetGrade: 2,
+            totalStudents: 100,
+            myRank: 50, // 3등급
+          ),
+        ],
+      ),
+    ]);
+
+    expect(cumulative.totalCalculatedCredits, 8);
+    expect(cumulative.weightedAverageGrade, 2.0);
+    expect(cumulative.achievedTargetCount, 1);
+  });
+
+  testWidgets('2개 하단 탭, 50px 배너 슬롯, 빈 화면 상태를 정상 렌더링한다', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const Grade5PlannerApp());
+    await tester.pumpAndSettle();
+
+    expect(find.byType(BottomNavigationBar), findsOneWidget);
+    final navBar = tester.widget<BottomNavigationBar>(
+      find.byType(BottomNavigationBar),
+    );
+    expect(navBar.items.length, 2);
+    expect(navBar.items[0].label, '시험 회독 플래너');
+    expect(navBar.items[1].label, '5등급제 내신 계산기');
+
+    final bannerFinder = find.byKey(const Key('ad_banner_placeholder'));
+    expect(bannerFinder, findsOneWidget);
+    expect(tester.getSize(bannerFinder).height, 50.0);
+
+    expect(find.text('등록된 시험 과목이 없어요'), findsOneWidget);
+    expect(find.text('+ 첫 과목 추가하기'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('subtab_stats')));
+    await tester.pumpAndSettle();
+    expect(find.text('누적 공부 기록'), findsOneWidget);
+
+    await tester.tap(find.text('5등급제 내신 계산기').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('--.--'), findsOneWidget);
+    expect(find.text('0 / 0과목'), findsOneWidget);
+    expect(find.text('등록된 과목이 없어요'), findsOneWidget);
+    expect(
+      find.text('본 계산 결과는 단순 참고용이며 실제 학교 산출 기준과 다를 수 있습니다.'),
+      findsOneWidget,
+    );
+    expect(tester.getSize(bannerFinder).height, 50.0);
+  });
+
+  testWidgets('1번 탭 시험 정보 설정, 과목 추가·체크·수정·삭제 및 로컬 유지가 동작한다', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('edit_exam_button')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('exam_title_field')),
+      '1학기 중간고사',
+    );
+    await tester.tap(find.byKey(const Key('exam_date_picker_button')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('선택'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('save_exam_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1학기 중간고사'), findsNWidgets(2)); // 시험 바 + D-Day 카드
+    expect(find.textContaining('시험일 '), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('subject_name_field')),
+      '수학 I',
+    );
+    await tester.tap(find.byKey(const Key('target_grade_2')));
+    await tester.pump();
+    await tester.enterText(
+      find.byKey(const Key('subject_memo_field')),
+      '1단원 함수',
+    );
+
+    await tester.ensureVisible(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('수학 I'), findsOneWidget);
+    expect(find.text('1단원 함수'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('subtab_textbook')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('4학점 · 목표 2등급'), findsOneWidget);
+    expect(find.text('0 / 4 완료 · 0%'), findsNWidgets(2));
+
+    await tester.ensureVisible(find.text('1회독'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1회독'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 4 완료 · 25%'), findsNWidgets(2));
+
+    await tester.ensureVisible(find.text('2회독'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2회독'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 4 완료 · 50%'), findsNWidgets(2));
+
+    await tester.ensureVisible(find.text('3회독'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('3회독'));
+    await tester.pumpAndSettle();
+    expect(find.text('3 / 4 완료 · 75%'), findsNWidgets(2));
+
+    await tester.ensureVisible(find.text('오답정리'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('오답정리'));
+    await tester.pumpAndSettle();
+    expect(find.text('4 / 4 완료 · 100%'), findsNWidgets(2));
+
+    await tester.ensureVisible(find.byTooltip('수정'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('수정'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('subject_name_field')),
+      '수학 II',
+    );
+    await tester.tap(find.byKey(const Key('credits_increment')));
+    await tester.pump();
+
+    await tester.ensureVisible(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('수학 II'), findsOneWidget);
+    expect(find.text('5학점 · 목표 2등급'), findsOneWidget);
+    expect(find.text('4 / 4 완료 · 100%'), findsNWidgets(2));
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(key: UniqueKey(), enableMobileAds: false),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('subtab_textbook')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1학기 중간고사'), findsAtLeastNWidgets(2));
+    expect(find.text('수학 II'), findsOneWidget);
+    expect(find.text('5학점 · 목표 2등급'), findsOneWidget);
+    expect(find.text('1단원 함수'), findsOneWidget);
+    expect(find.text('4 / 4 완료 · 100%'), findsNWidgets(2));
+
+    await tester.ensureVisible(find.byTooltip('삭제'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('삭제'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('과목을 삭제할까요?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('confirm_delete_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('수학 II'), findsNothing);
+    expect(find.text('등록된 시험 과목이 없어요'), findsOneWidget);
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(key: UniqueKey(), enableMobileAds: false),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('수학 II'), findsNothing);
+  });
+
+  testWidgets('1번 탭 과목이 2번 탭으로 자동 연동되고 내신 계산·예외·로컬 저장이 동작한다', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('subject_name_field')), '국어');
+    await tester.tap(find.byKey(const Key('target_grade_2')));
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('subject_name_field')), '영어');
+    await tester.tap(find.byKey(const Key('credits_decrement')));
+    await tester.tap(find.byKey(const Key('credits_decrement')));
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('5등급제 내신 계산기').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('국어'), findsOneWidget);
+    expect(find.text('4학점 · 목표 2등급'), findsOneWidget);
+    expect(find.text('영어'), findsOneWidget);
+    expect(find.text('2학점 · 목표 1등급'), findsOneWidget);
+
+    final prefs = await SharedPreferences.getInstance();
+    final sessions = await PlannerStorage(preferences: prefs).loadSessions();
+    final korId = sessions.first.subjects[0].id;
+    final engId = sessions.first.subjects[1].id;
+
+    await tester.ensureVisible(find.byKey(Key('raw_score_$korId')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(Key('raw_score_$korId')), '96');
+    await tester.enterText(find.byKey(Key('subject_avg_$korId')), '74');
+    await tester.ensureVisible(find.byKey(Key('my_rank_$korId')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(Key('total_students_$korId')), '200');
+    await tester.enterText(find.byKey(Key('my_rank_$korId')), '15');
+    await tester.pumpAndSettle();
+
+    expect(find.text('예상 1등급 · 상위 7.5%'), findsOneWidget);
+    expect(find.text('목표 달성'), findsOneWidget);
+    expect(find.text('원점수 96점 · 평균 대비 +22.0점'), findsOneWidget);
+    expect(find.text('1.00'), findsOneWidget);
+    expect(find.text('1 / 2과목'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(Key('my_rank_$engId')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(Key('total_students_$engId')), '100');
+    await tester.enterText(find.byKey(Key('my_rank_$engId')), '150');
+    await tester.pumpAndSettle();
+
+    expect(find.text('내 석차는 수강자 수(100명) 이하로 입력해 주세요'), findsOneWidget);
+    expect(find.text('1.00'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(Key('my_rank_$engId')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(Key('my_rank_$engId')), '50');
+    await tester.pumpAndSettle();
+
+    expect(find.text('예상 3등급 · 상위 50.0%'), findsOneWidget);
+    expect(find.text('목표까지 2등급'), findsOneWidget);
+    expect(find.text('1.67'), findsOneWidget);
+    expect(find.text('1 / 2과목'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('grade_table_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('grade_table_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('2022 개정 5등급제 기준'), findsOneWidget);
+    await tester.tap(find.text('닫기'));
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(key: UniqueKey(), enableMobileAds: false),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('5등급제 내신 계산기').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('1.67'), findsOneWidget);
+    expect(find.text('1 / 2과목'), findsOneWidget);
+    expect(find.text('예상 1등급 · 상위 7.5%'), findsOneWidget);
+    expect(find.text('예상 3등급 · 상위 50.0%'), findsOneWidget);
+  });
+
+  testWidgets('다중 시험 누적 전환, 누적 내신 평균, 날짜별 공부·회독 로그 자동/수동 누적이 동작한다', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
+    await tester.pumpAndSettle();
+
+    // 첫 시험 이름 설정 및 과목 추가
+    await tester.tap(find.byKey(const Key('edit_exam_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('exam_title_field')),
+      '1학기 중간고사',
+    );
+    await tester.tap(find.byKey(const Key('save_exam_button')));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('subject_name_field')), '수학');
+    await tester.tap(find.byKey(const Key('target_grade_2')));
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+
+    // 1회독 체크 -> 날짜별 공부 로그 자동 누적 확인
+    await tester.tap(find.byKey(const Key('subtab_textbook')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('1회독'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1회독'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('subtab_stats')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('total_log_count')));
+    await tester.pumpAndSettle();
+    expect(find.text('1건'), findsOneWidget);
+    expect(find.text('1일'), findsNWidgets(2)); // 공부한 날 + 연속 공부
+    expect(find.text('수학 · 1회독 완료'), findsOneWidget);
+
+    // '+ 기록 추가'로 수동 공부 시간/메모 기록
+    await tester.ensureVisible(find.byKey(const Key('add_study_log_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add_study_log_button')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('log_minutes_50')));
+    await tester.enterText(
+      find.byKey(const Key('study_log_memo_field')),
+      '기출 문제 풀이',
+    );
+    await tester.ensureVisible(find.byKey(const Key('save_study_log_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_study_log_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('2건'), findsOneWidget);
+    expect(find.text('누적 학습 시간 50분'), findsOneWidget);
+    expect(find.text('수학 · 공부 기록'), findsOneWidget);
+
+    // 2번 탭에서 1학기 중간고사 성적 입력 (10/100 -> 1등급)
+    await tester.tap(find.text('5등급제 내신 계산기').last);
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    var sessions = await PlannerStorage(preferences: prefs).loadSessions();
+    final firstSubId = sessions.first.subjects.first.id;
+
+    await tester.ensureVisible(find.byKey(Key('my_rank_$firstSubId')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(Key('total_students_$firstSubId')), '100');
+    await tester.enterText(find.byKey(Key('my_rank_$firstSubId')), '10');
+    await tester.pumpAndSettle();
+    expect(find.text('1.00'), findsOneWidget);
+
+    // '+ 새 시험'으로 1학기 기말고사 추가 (과목 목록 복사)
+    await tester.ensureVisible(find.byKey(const Key('add_session_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add_session_button')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('new_session_title_field')),
+      '1학기 기말고사',
+    );
+    await tester.ensureVisible(
+      find.byKey(const Key('create_session_submit_button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('create_session_submit_button')));
+    await tester.pumpAndSettle();
+
+    // 새 시험으로 전환되며 과목은 복사되고 점수는 초기화됨
+    sessions = await PlannerStorage(preferences: prefs).loadSessions();
+    expect(sessions.length, 2);
+    final secondSessionId = sessions[1].id;
+    final secondSubId = sessions[1].subjects.first.id;
+    expect(find.text('미산출'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(Key('my_rank_$secondSubId')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(Key('total_students_$secondSubId')),
+      '100',
+    );
+    await tester.enterText(find.byKey(Key('my_rank_$secondSubId')), '50');
+    await tester.pumpAndSettle();
+
+    // 기말고사 3.00 + 전체 2개 시험 누적 평균 (1+3)/2 = 2.00 (8학점)
+    expect(find.text('3.00'), findsOneWidget);
+    expect(find.text('전체 2개 시험 누적 평균'), findsOneWidget);
+    expect(find.text('2.00 등급 (8학점)'), findsOneWidget);
+
+    // 앱 재시작 시뮬레이션 후 두 시험과 누적 공부 기록 복원 확인
+    await tester.pumpWidget(
+      Grade5PlannerApp(key: UniqueKey(), enableMobileAds: false),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(Key('session_chip_${sessions[0].id}')), findsOneWidget);
+    expect(find.byKey(Key('session_chip_$secondSessionId')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('subtab_stats')));
+    await tester.pumpAndSettle();
+    expect(find.text('2건'), findsOneWidget);
+
+    // 첫 시험으로 다시 전환 시 기존 회독 상태(25%) 그대로 보존 확인
+    await tester.tap(find.byKey(const Key('subtab_textbook')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('session_chip_${sessions[0].id}')));
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 4 완료 · 25%'), findsNWidgets(2));
+  });
+
+  testWidgets('폭 360px 작은 화면 및 키보드 viewInsets 환경에서 오버플로우 없이 동작한다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.view.resetViewInsets();
+    });
+
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      PlannerStorage.examInfoKey: jsonEncode(<String, dynamic>{
+        'title': '2학년 2학기 기말고사 종합 평가 대비',
+        'examDate': DateTime(2026, 12, 10).toIso8601String(),
+      }),
+      PlannerStorage.subjectsKey: jsonEncode(<Map<String, dynamic>>[
+        const StudySubject(
+          id: 'long_1',
+          name: '심화 수학 및 기하 탐구 프로젝트',
+          credits: 5,
+          targetGrade: 1,
+          scopeMemo: '1단원 벡터의 연산부터 4단원 공간도형 방정식까지 전 범위 핵심 유형 정리',
+          rawScore: 94.5,
+          subjectAverage: 71.2,
+          totalStudents: 210,
+          myRank: 18,
+        ).toJson(),
+      ]),
+      PlannerStorage.studyLogsKey: jsonEncode(<Map<String, dynamic>>[
+        StudyLogEntry(
+          id: 'log_seed',
+          sessionId: PlannerStorage.defaultSessionId,
+          sessionTitle: '2학년 2학기 기말고사 종합 평가 대비',
+          subjectId: 'long_1',
+          subjectName: '심화 수학 및 기하 탐구 프로젝트',
+          actionLabel: '1회독 완료',
+          studyMinutes: 60,
+          memo: '벡터 핵심 유형 15문제',
+          recordedAt: DateTime.now(),
+        ).toJson(),
+      ]),
+    });
+
+    await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.ensureVisible(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.ensureVisible(find.text('취소'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('취소'));
+    await tester.pumpAndSettle();
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('5등급제 내신 계산기').last);
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.ensureVisible(
+      find.text('본 계산 결과는 단순 참고용이며 실제 학교 산출 기준과 다를 수 있습니다.'),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  test('focus_time_formatter가 HH:MM:SS, 한국어 시간, 날짜 키를 정확히 포맷한다', () {
+    expect(formatFocusHms(0), '00:00:00');
+    expect(formatFocusHms(65), '00:01:05');
+    expect(formatFocusHms(3665), '01:01:05');
+    expect(formatFocusHms(-5), '00:00:00');
+
+    expect(formatFocusKoreanDuration(45), '00분 45초');
+    expect(formatFocusKoreanDuration(85), '01분 25초');
+    expect(formatFocusKoreanDuration(3665), '1시간 01분 05초');
+
+    final ref = DateTime(2026, 11, 24, 9, 5);
+    expect(focusDateKey(ref), '2026-11-24');
+    expect(focusDisplayDate(ref), '2026.11.24');
+  });
+
+  testWidgets('순공 타이머 전체 화면 전환, 앱 이탈 자동 일시정지, 저장 및 1번 탭 누적 반영이 동작한다', (
+    WidgetTester tester,
+  ) async {
+    var fakeNow = DateTime(2026, 11, 24, 14, 0, 0);
+    DateTime clock() => fakeNow;
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(enableMobileAds: false, clock: clock),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('today_focus_time')), findsOneWidget);
+    expect(find.text('00:00:00'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('subject_name_field')),
+      '수학 I',
+    );
+    await tester.ensureVisible(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    final sessions = await PlannerStorage(preferences: prefs).loadSessions();
+    final subId = sessions.first.subjects.first.id;
+    expect(
+      tester.widget<Text>(find.byKey(Key('subject_focus_time_$subId'))).data,
+      '00:00:00',
+    );
+
+    // '순공 시작' 탭 -> 하단 탭 및 배너 광고 없는 전체 화면 전환
+    await tester.ensureVisible(find.byKey(Key('start_focus_$subId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('start_focus_$subId')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(BottomNavigationBar), findsNothing);
+    expect(find.byKey(const Key('ad_banner_placeholder')), findsNothing);
+    expect(
+      find.text('집중을 위해 폰 상단 바에서 방해금지 모드를 켜보세요'),
+      findsOneWidget,
+    );
+    expect(find.text('00:00:00'), findsOneWidget);
+
+    // Timestamp 기반 경과 시간 75초(00:01:15) 확인
+    fakeNow = fakeNow.add(const Duration(seconds: 75));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('00:01:15'), findsOneWidget);
+
+    // 앱 이탈(resumed -> inactive -> hidden -> paused) -> 백그라운드 5분 경과 -> 복귀(hidden -> inactive -> resumed)
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    fakeNow = fakeNow.add(const Duration(seconds: 300));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+
+    expect(find.text('00:01:15'), findsOneWidget);
+    expect(find.byKey(const Key('auto_paused_banner')), findsOneWidget);
+    expect(
+      find.text('앱을 벗어나 타이머가 자동 일시정지되었습니다. 계속하려면 재개해 주세요.'),
+      findsOneWidget,
+    );
+    expect(find.text('재개'), findsOneWidget);
+
+    // 재개 후 10초 추가 집중 -> 00:01:25
+    await tester.tap(find.byKey(const Key('focus_pause_resume_button')));
+    await tester.pump();
+    expect(find.byKey(const Key('auto_paused_banner')), findsNothing);
+
+    fakeNow = fakeNow.add(const Duration(seconds: 10));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('00:01:25'), findsOneWidget);
+
+    // 웹 탭 전환 등 hidden 상태 전환 시에도 동일하게 자동 일시정지
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pump();
+    fakeNow = fakeNow.add(const Duration(seconds: 60));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+
+    expect(find.text('00:01:25'), findsOneWidget);
+    expect(find.byKey(const Key('auto_paused_banner')), findsOneWidget);
+
+    // '공부 종료 및 저장' -> 완료 다이얼로그 -> 확인 -> 1번 탭 반영
+    await tester.tap(find.byKey(const Key('focus_finish_save_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('수학 I 01분 25초 집중 완료!'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('focus_complete_confirm_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(BottomNavigationBar), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('today_focus_time'))).data,
+      '00:01:25',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(Key('subject_focus_time_$subId'))).data,
+      '00:01:25',
+    );
+    await tester.tap(find.byKey(const Key('subtab_stats')));
+    await tester.pumpAndSettle();
+    expect(find.text('수학 I · 순공 완료'), findsOneWidget);
+
+    // 앱 재시작 시뮬레이션 후 오늘 총 순공시간 및 과목 누적 순공시간 유지 확인
+    await tester.pumpWidget(
+      Grade5PlannerApp(key: UniqueKey(), enableMobileAds: false, clock: clock),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('today_focus_time'))).data,
+      '00:01:25',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(Key('subject_focus_time_$subId'))).data,
+      '00:01:25',
+    );
+  });
+
+  testWidgets('폭 360px 화면에서 순공 타이머 전체 화면도 오버플로우 없이 렌더링된다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      PlannerStorage.subjectsKey: jsonEncode(<Map<String, dynamic>>[
+        const StudySubject(
+          id: 's360',
+          name: '기하와 벡터 심화 특강 완벽 대비',
+          credits: 4,
+          targetGrade: 1,
+          focusSeconds: 3665,
+        ).toJson(),
+      ]),
+    });
+
+    await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.ensureVisible(find.byKey(const Key('start_focus_s360')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('start_focus_s360')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    expect(find.text('기존 누적 01:01:05'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('focus_close_button')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  test('DailyPlannerPage 30분 타임테이블 토글 및 시간 포맷, JSON 직렬화를 검증한다', () {
+    expect(DailyPlannerPage.startHour, 6);
+    expect(DailyPlannerPage.hourCount, 20);
+    expect(DailyPlannerPage.totalSlots, 40);
+    expect(DailyPlannerPage.displayHourForRow(0), 6);
+    expect(DailyPlannerPage.displayHourForRow(6), 12);
+    expect(DailyPlannerPage.displayHourForRow(7), 1);
+    expect(DailyPlannerPage.displayHourForRow(19), 1);
+
+    expect(formatTimetableHm(0), '00H 00M');
+    expect(formatTimetableHm(30), '00H 30M');
+    expect(formatTimetableHm(90), '01H 30M');
+
+    var page = const DailyPlannerPage(dateKey: '2026-09-09');
+    page = page.toggleTimeSlot(0);
+    page = page.toggleTimeSlot(1);
+    page = page.toggleTimeSlot(39);
+    page = page.toggleTimeSlot(-1);
+    page = page.toggleTimeSlot(40);
+    expect(page.completedSlots, <int>[0, 1, 39]);
+    expect(page.timetableMinutes, 90);
+    expect(formatTimetableHm(page.timetableMinutes), '01H 30M');
+
+    page = page.toggleTimeSlot(1);
+    expect(page.completedSlots, <int>[0, 39]);
+    expect(page.timetableMinutes, 60);
+
+    final withTask = page.copyWith(
+      quote: '오늘 배운 내용은 오늘 회독하기',
+      tasks: const <DailyTaskItem>[
+        DailyTaskItem(
+          id: 't1',
+          subjectTag: '수학',
+          title: '개념원리 p.42~45',
+          isDone: true,
+        ),
+      ],
+    );
+    final restored = DailyPlannerPage.fromJson(withTask.toJson());
+    expect(restored.dateKey, '2026-09-09');
+    expect(restored.quote, '오늘 배운 내용은 오늘 회독하기');
+    expect(restored.tasks.length, 1);
+    expect(restored.tasks.first.subjectTag, '수학');
+    expect(restored.tasks.first.isDone, isTrue);
+    expect(restored.completedSlots, <int>[0, 39]);
+  });
+
+  testWidgets('모트모트 스타일 일간 플래너 연·월·일, 30분 타임테이블, TASKS, 날짜 이동 및 로컬 저장이 동작한다', (
+    WidgetTester tester,
+  ) async {
+    DateTime fixedClock() => DateTime(2026, 9, 9, 10, 0, 0);
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(enableMobileAds: false, clock: fixedClock),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('subtab_planner')));
+    await tester.pumpAndSettle();
+
+    // 연도 / 월 / 일 / 요일 구분 표시 확인
+    expect(
+      tester.widget<Text>(find.byKey(const Key('planner_year_text'))).data,
+      '2026년',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('planner_month_text'))).data,
+      '09월',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('planner_day_text'))).data,
+      '09일',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('planner_weekday_text'))).data,
+      'WED · 수',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
+      '00H 00M',
+    );
+
+    // 오른쪽 TIMETABLE 30분 단위 칸 3개 클릭 -> 01H 30M -> 1개 해제 -> 01H 00M
+    for (final slotIndex in <int>[0, 1, 6]) {
+      final slotFinder = find.byKey(Key('timetable_slot_$slotIndex'));
+      await tester.ensureVisible(slotFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(slotFinder);
+      await tester.pumpAndSettle();
+    }
+    expect(
+      tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
+      '01H 30M',
+    );
+
+    final slotZero = find.byKey(const Key('timetable_slot_0'));
+    await tester.ensureVisible(slotZero);
+    await tester.pumpAndSettle();
+    await tester.tap(slotZero);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
+      '01H 00M',
+    );
+
+    // 오늘의 다짐 입력 및 저장
+    await tester.ensureVisible(find.byKey(const Key('edit_quote_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('edit_quote_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('daily_quote_field')),
+      '공부할 때의 고통은 잠깐이지만 못 배운 고통은 평생이다',
+    );
+    await tester.tap(find.byKey(const Key('save_daily_quote_button')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('공부할 때의 고통은 잠깐이지만 못 배운 고통은 평생이다'),
+      findsOneWidget,
+    );
+
+    // 왼쪽 TASKS 추가·완료 토글·삭제 및 유지용 재추가
+    await tester.ensureVisible(find.byKey(const Key('add_daily_task_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add_daily_task_button')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('task_tag_수학')));
+    await tester.pump();
+    await tester.enterText(
+      find.byKey(const Key('daily_task_title_field')),
+      '개념원리 III-4.01 풀기',
+    );
+    await tester.ensureVisible(find.byKey(const Key('save_daily_task_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_daily_task_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('수학'), findsOneWidget);
+    expect(find.text('개념원리 III-4.01 풀기'), findsOneWidget);
+
+    final prefs = await SharedPreferences.getInstance();
+    final savedPages = await PlannerStorage(preferences: prefs).loadDailyPlannerPages();
+    final createdTaskId = savedPages['2026-09-09']!.tasks.first.id;
+
+    await tester.ensureVisible(
+      find.byKey(Key('toggle_daily_task_$createdTaskId')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('toggle_daily_task_$createdTaskId')));
+    await tester.pumpAndSettle();
+
+    // 이전 날짜('<') 이동 시 09월 08일 화면과 독립 데이터, '오늘' 점프 버튼 표시
+    await tester.ensureVisible(find.byKey(const Key('prev_day_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('prev_day_button')));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('planner_day_text'))).data,
+      '08일',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('planner_weekday_text'))).data,
+      'TUE · 화',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
+      '00H 00M',
+    );
+    expect(find.byKey(const Key('today_jump_button')), findsOneWidget);
+
+    // '오늘' 복귀
+    await tester.tap(find.byKey(const Key('today_jump_button')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('planner_day_text'))).data,
+      '09일',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
+      '01H 00M',
+    );
+
+    // 앱 재시작 시뮬레이션 후 일간 플래너 기록 유지 확인
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        key: UniqueKey(),
+        enableMobileAds: false,
+        clock: fixedClock,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('subtab_planner')));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
+      '01H 00M',
+    );
+    expect(
+      find.text('공부할 때의 고통은 잠깐이지만 못 배운 고통은 평생이다'),
+      findsOneWidget,
+    );
+    expect(find.text('개념원리 III-4.01 풀기'), findsOneWidget);
+  });
+
+  testWidgets('폭 360px 작은 화면에서 일간 플래너 TASKS·TIMETABLE 병합 블록이 오버플로우 없이 렌더링된다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    DateTime fixedClock() => DateTime(2026, 9, 9, 10, 0, 0);
+    final seedPage = DailyPlannerPage(
+      dateKey: '2026-09-09',
+      quote: '오늘의 분량은 오늘 끝내기',
+      tasks: const <DailyTaskItem>[
+        DailyTaskItem(
+          id: 'p1',
+          subjectTag: '국어',
+          title: '매삼비 17일차 지문 분석 및 채점 후 오답 정리',
+          isDone: true,
+        ),
+        DailyTaskItem(
+          id: 'p2',
+          subjectTag: '수학',
+          title: 'RPM 13-04까지 풀기',
+          isDone: false,
+        ),
+      ],
+      completedSlots: const <int>[0, 1, 6, 7, 8, 38, 39],
+    );
+
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      PlannerStorage.dailyPlannerPagesKey: jsonEncode(<String, dynamic>{
+        '2026-09-09': seedPage.toJson(),
+      }),
+    });
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(enableMobileAds: false, clock: fixedClock),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('subtab_planner')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
+      '03H 30M',
+    );
+
+    await tester.ensureVisible(find.byKey(const Key('timetable_slot_39')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  test('수능 공식 시간표, 11월 셋째 주 목요일 계산, 고사실 가상 시계 및 CsatSettings 직렬화를 검증한다', () {
+    expect(officialCsatPeriods.length, 7);
+    expect(
+      officialCsatPeriods.map((p) => p.durationMinutes).toList(),
+      <int>[80, 100, 70, 30, 30, 30, 40],
+    );
+
+    final korean = officialCsatPeriods.first;
+    expect(korean.timeRangeLabel, '08:40 ~ 10:00');
+    expect(korean.virtualClockLabel(Duration.zero), '08:40:00');
+    expect(
+      korean.virtualClockLabel(const Duration(minutes: 25, seconds: 5)),
+      '09:05:05',
+    );
+    expect(
+      korean.virtualClockLabel(const Duration(minutes: 95)),
+      '10:00:00',
+    );
+
+    // 2026-10-01 기준 -> 2026년 11월 셋째 주 목요일(2026-11-19)
+    expect(
+      nextCsatExamDate(DateTime(2026, 10, 1)),
+      DateTime(2026, 11, 19),
+    );
+    // 2026-11-24 기준 -> 다음 해 11월 셋째 주 목요일(2027-11-18)
+    expect(
+      nextCsatExamDate(DateTime(2026, 11, 24)),
+      DateTime(2027, 11, 18),
+    );
+    expect(
+      formatCsatDDay(DateTime(2026, 11, 18), DateTime(2026, 11, 19)),
+      'D-1',
+    );
+    expect(
+      formatCsatDateWithWeekday(DateTime(2027, 11, 18)),
+      '2027.11.18 (목)',
+    );
+
+    var settings = const CsatSettings();
+    expect(settings.durationMinutesFor(korean), 80);
+    settings = settings.setCustomDuration(korean, 40);
+    expect(settings.durationMinutesFor(korean), 40);
+    settings = settings.setCustomDuration(korean, 80);
+    expect(settings.customDurationsMinutes.containsKey(korean.id), isFalse);
+
+    settings = settings
+        .copyWith(customExamDate: DateTime(2026, 11, 19), autoDndEnabled: false)
+        .setCustomDuration(korean, 45)
+        .markCompleted('2026-10-01', 'korean')
+        .markCompleted('2026-10-01', 'history');
+
+    expect(settings.completedCountOn('2026-10-01'), 2);
+    expect(settings.isCompletedOn('2026-10-01', 'korean'), isTrue);
+
+    final restored = CsatSettings.fromJson(settings.toJson());
+    expect(restored.customExamDate, DateTime(2026, 11, 19));
+    expect(restored.autoDndEnabled, isFalse);
+    expect(restored.durationMinutesFor(korean), 45);
+    expect(restored.completedCountOn('2026-10-01'), 2);
+  });
+
+  testWidgets('수능 대비모드 시간표 타이머, 예비령, 방해금지 자동 전환/해제 및 1번 탭 누적 연동이 동작한다', (
+    WidgetTester tester,
+  ) async {
+    var fakeNow = DateTime(2026, 10, 1, 9, 0, 0);
+    DateTime clock() => fakeNow;
+    final fakeDnd = _FakeDndService(DndAvailability.granted);
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        enableMobileAds: false,
+        clock: clock,
+        dndService: fakeDnd,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // AppBar '수능 대비' 진입
+    await tester.tap(find.byKey(const Key('open_csat_mode_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('수능 대비모드'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('csat_d_day_text'))).data,
+      'D-49',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('csat_exam_date_text'))).data,
+      '2026.11.19 (목)',
+    );
+
+    // 2교시 수학 맞춤 시간 조정(60분) 확인
+    await tester.ensureVisible(find.byKey(const Key('csat_edit_duration_math')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('csat_edit_duration_math')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('csat_duration_field')), '60');
+    await tester.tap(find.byKey(const Key('csat_save_duration_button')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('맞춤 60분'), findsOneWidget);
+
+    // 4교시 한국사(30분) 시험 시작 -> 방해금지 자동 켜짐 & 카운트다운/가상시계 동작
+    await tester.ensureVisible(find.byKey(const Key('csat_start_history')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('csat_start_history')));
+    await tester.pumpAndSettle();
+
+    expect(fakeDnd.isDndActive, isTrue);
+    expect(fakeDnd.enableCalls, 1);
+    expect(
+      find.text('방해금지 모드 자동 작동 중 (일시정지·종료 시 자동 해제)'),
+      findsOneWidget,
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('csat_remaining_time'))).data,
+      '00:30:00',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('csat_virtual_clock'))).data,
+      '수능 시계 14:50:00',
+    );
+
+    // 26분 경과 -> 남은 시간 00:04:00, 예비령(종료 5분 전) 배너 표시
+    fakeNow = fakeNow.add(const Duration(minutes: 26));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      tester.widget<Text>(find.byKey(const Key('csat_remaining_time'))).data,
+      '00:04:00',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('csat_virtual_clock'))).data,
+      '수능 시계 15:16:00',
+    );
+    expect(find.byKey(const Key('csat_warning_banner')), findsOneWidget);
+
+    // 수동 일시정지 -> DND 해제, 재개 -> DND 재활성화
+    await tester.tap(find.byKey(const Key('csat_pause_resume_button')));
+    await tester.pumpAndSettle();
+    expect(fakeDnd.isDndActive, isFalse);
+
+    await tester.tap(find.byKey(const Key('csat_pause_resume_button')));
+    await tester.pumpAndSettle();
+    expect(fakeDnd.isDndActive, isTrue);
+    expect(fakeDnd.enableCalls, 2);
+
+    // 백그라운드 이탈 시 자동 일시정지 + DND 자동 해제
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(fakeDnd.isDndActive, isFalse);
+
+    fakeNow = fakeNow.add(const Duration(seconds: 90));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(find.byKey(const Key('csat_auto_paused_banner')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('csat_remaining_time'))).data,
+      '00:04:00',
+    );
+
+    // 재개 후 10초 더 풀고 저장
+    await tester.tap(find.byKey(const Key('csat_pause_resume_button')));
+    await tester.pump();
+    fakeNow = fakeNow.add(const Duration(seconds: 10));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.byKey(const Key('csat_finish_save_button')));
+    await tester.pumpAndSettle();
+    expect(fakeDnd.isDndActive, isFalse);
+    expect(find.text('4교시 한국사 26분 10초 응시 완료!'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('csat_complete_confirm_button')));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<Text>(find.byKey(const Key('csat_today_progress_text')))
+          .data,
+      '1 / 7 영역',
+    );
+    expect(find.text('오늘 완료'), findsOneWidget);
+
+    // 1번 탭 복귀 후 오늘 총 순공시간 및 공부 기록 연동 확인
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('00:26:10'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('subtab_stats')));
+    await tester.pumpAndSettle();
+    expect(find.text('4교시 한국사 · 수능 실전'), findsOneWidget);
+
+    // 재시작 후에도 수능 설정 및 순공시간 유지 확인
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        key: UniqueKey(),
+        enableMobileAds: false,
+        clock: clock,
+        dndService: fakeDnd,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('00:26:10'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('open_csat_mode_button')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Text>(find.byKey(const Key('csat_today_progress_text')))
+          .data,
+      '1 / 7 영역',
+    );
+  });
+
+  testWidgets('폭 360px 화면에서 방해금지 권한 안내, 일반 순공 타이머 자동 DND 및 수능 화면 무오버플로우를 검증한다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final fakeDnd = _FakeDndService(DndAvailability.needsPermission);
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        enableMobileAds: false,
+        dndService: fakeDnd,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // 수능 대비모드 진입 -> 방해금지 권한 요청 CTA 검증
+    await tester.tap(find.byKey(const Key('open_csat_mode_button')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.ensureVisible(
+      find.byKey(const Key('csat_dnd_permission_button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('csat_dnd_permission_button')));
+    await tester.pumpAndSettle();
+    expect(fakeDnd.openSettingsCalls, 1);
+
+    // 설정에서 권한 허용 후 복귀 시 상태 자동 갱신 확인
+    fakeDnd.availability = DndAvailability.granted;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('csat_dnd_permission_button')), findsNothing);
+    expect(
+      find.text('방해금지 권한 허용됨 · 타이머 시작 시 자동 켜짐, 일시정지·종료 시 자동 해제됩니다.'),
+      findsOneWidget,
+    );
+
+    // 1교시 국어 타이머 360px 무오버플로우 검증
+    await tester.ensureVisible(find.byKey(const Key('csat_start_korean')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('csat_start_korean')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(fakeDnd.isDndActive, isTrue);
+
+    await tester.tap(find.byKey(const Key('csat_timer_close_button')));
+    await tester.pumpAndSettle();
+    expect(fakeDnd.isDndActive, isFalse);
+
+    // 일반 과목 순공 타이머에서도 방해금지 자동 켜짐/해제 동작 확인
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('subject_name_field')), '국어');
+    await tester.ensureVisible(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    final sessions = await PlannerStorage(preferences: prefs).loadSessions();
+    final subId = sessions.first.subjects.first.id;
+
+    await tester.ensureVisible(find.byKey(Key('start_focus_$subId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('start_focus_$subId')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(fakeDnd.isDndActive, isTrue);
+    expect(
+      find.text('방해금지 모드 자동 작동 중 (일시정지·종료 시 자동 해제)'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('focus_pause_resume_button')));
+    await tester.pumpAndSettle();
+    expect(fakeDnd.isDndActive, isFalse);
+
+    await tester.tap(find.byKey(const Key('focus_close_button')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('기본 다크 모드, 라이트 모드 전환·저장, 과목 컬러 선택 및 360px 4개 서브탭 무오버플로우를 검증한다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // 기본값 다크 모드 확인
+    expect(
+      Theme.of(tester.element(find.byKey(const Key('today_focus_time'))))
+          .brightness,
+      Brightness.dark,
+    );
+
+    // 라이트 모드로 전환 및 앱 재시작 후 영속성 확인
+    await tester.tap(find.byKey(const Key('toggle_theme_button')));
+    await tester.pumpAndSettle();
+    expect(
+      Theme.of(tester.element(find.byKey(const Key('today_focus_time'))))
+          .brightness,
+      Brightness.light,
+    );
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(key: UniqueKey(), enableMobileAds: false),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      Theme.of(tester.element(find.byKey(const Key('today_focus_time'))))
+          .brightness,
+      Brightness.light,
+    );
+
+    // 다시 다크 모드로 전환 후 과목 컬러 선택 및 추가
+    await tester.tap(find.byKey(const Key('toggle_theme_button')));
+    await tester.pumpAndSettle();
+    expect(
+      Theme.of(tester.element(find.byKey(const Key('today_focus_time'))))
+          .brightness,
+      Brightness.dark,
+    );
+
+    await tester.ensureVisible(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('subject_name_field')),
+      '미적분',
+    );
+    await tester.tap(find.byKey(const Key('subject_color_2')));
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    final sessions = await PlannerStorage(preferences: prefs).loadSessions();
+    expect(sessions.first.subjects.first.colorIndex, 2);
+
+    // 다크 모드에서 4개 서브탭 모두 360px 무오버플로우 확인
+    for (final tabKey in const <Key>[
+      Key('subtab_timer'),
+      Key('subtab_textbook'),
+      Key('subtab_stats'),
+      Key('subtab_planner'),
+    ]) {
+      await tester.ensureVisible(find.byKey(tabKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(tabKey));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    await tester.ensureVisible(find.byKey(const Key('subtab_stats')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('subtab_stats')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('study_stats_card')), findsOneWidget);
+    expect(find.text('과목별 누적 순공 비율'), findsOneWidget);
+    expect(find.text('최근 7일 순공 추이'), findsOneWidget);
+
+    // 라이트 모드에서도 4개 서브탭 모두 360px 무오버플로우 확인
+    await tester.ensureVisible(find.byKey(const Key('toggle_theme_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('toggle_theme_button')));
+    await tester.pumpAndSettle();
+    expect(
+      Theme.of(tester.element(find.byKey(const Key('today_focus_time'))))
+          .brightness,
+      Brightness.light,
+    );
+
+    for (final tabKey in const <Key>[
+      Key('subtab_timer'),
+      Key('subtab_textbook'),
+      Key('subtab_stats'),
+      Key('subtab_planner'),
+    ]) {
+      await tester.ensureVisible(find.byKey(tabKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(tabKey));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  test('365일/366일 RGB 원형 차트는 모든 날짜에 절대 겹치지 않는 고유 색상을 배정하고 기록을 집계한다', () {
+    expect(isLeapYear(2024), isTrue);
+    expect(isLeapYear(2026), isFalse);
+    expect(daysInYear(2024), 366);
+    expect(daysInYear(2026), 365);
+
+    expect(dayOfYear(DateTime(2026, 1, 1)), 1);
+    expect(dayOfYear(DateTime(2026, 12, 31)), 365);
+    expect(dayOfYear(DateTime(2024, 2, 29)), 60);
+    expect(dayOfYear(DateTime(2024, 12, 31)), 366);
+    expect(dateFromDayOfYear(2024, 60), DateTime(2024, 2, 29));
+
+    // 2026년 365일 전체 색상 무중복 검증
+    final hexSet2026 = <String>{};
+    for (var day = 1; day <= 365; day++) {
+      final color = uniqueRgbColorForDayOfYear(day, totalDays: 365);
+      hexSet2026.add(formatHexRgb(color));
+    }
+    expect(hexSet2026.length, 365);
+
+    // 2024년 윤년 366일 전체 색상 무중복 검증
+    final hexSet2024 = <String>{};
+    for (var day = 1; day <= 366; day++) {
+      final color = uniqueRgbColorForDayOfYear(day, totalDays: 366);
+      hexSet2024.add(formatHexRgb(color));
+    }
+    expect(hexSet2024.length, 366);
+
+    final sampleColor = uniqueRgbColorForDayOfYear(1, totalDays: 365);
+    expect(formatHexRgb(sampleColor), '#F82C2C');
+    expect(formatRgbChannels(sampleColor), 'RGB(248, 44, 44)');
+
+    // 플래너 · 순공 타이머 · 공부 로그 합산 집계 (중복 날짜는 1회로 집계, 다른 연도 분리)
+    final recorded2026 = collectRecordedDaysForYear(
+      year: 2026,
+      dailyPages: <String, DailyPlannerPage>{
+        '2026-01-01': const DailyPlannerPage(
+          dateKey: '2026-01-01',
+          completedSlots: <int>[0],
+        ),
+        '2026-01-02': const DailyPlannerPage(dateKey: '2026-01-02'), // 빈 페이지 제외
+        '2025-12-31': const DailyPlannerPage(
+          dateKey: '2025-12-31',
+          quote: '작년 기록',
+        ),
+      },
+      dailyFocusSeconds: <String, int>{
+        '2026-01-01': 120, // 1월 1일 중복
+        '2026-03-01': 600,
+      },
+      studyLogs: <StudyLogEntry>[
+        StudyLogEntry(
+          id: 'l1',
+          sessionId: 's1',
+          sessionTitle: '1학기',
+          subjectName: '수학',
+          actionLabel: '1회독',
+          recordedAt: DateTime(2026, 12, 9, 20, 0),
+        ),
+      ],
+    );
+    expect(
+      recorded2026,
+      <int>{1, dayOfYear(DateTime(2026, 3, 1)), dayOfYear(DateTime(2026, 12, 9))},
+    );
+  });
+
+  testWidgets('매일 플래너 기록 시 365일 RGB 원형이 1칸씩 채워지고 365일 완성 및 360px 무오버플로우가 동작한다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    DateTime fixedClock() => DateTime(2026, 12, 9, 10, 0, 0);
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(enableMobileAds: false, clock: fixedClock),
+    );
+    await tester.pumpAndSettle();
+
+    // 통계 탭 진입 -> 0 / 365일, 미기록 확인
+    await tester.tap(find.byKey(const Key('subtab_stats')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('yearly_rgb_ring_card')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('rgb_ring_count_text'))).data,
+      '0 / 365일',
+    );
+    expect(find.text('미기록'), findsOneWidget);
+
+    // '오늘 플래너 기록하고 색 채우기' CTA -> 플래너 탭 이동
+    await tester.ensureVisible(find.byKey(const Key('rgb_go_to_planner_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('rgb_go_to_planner_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('planner_rgb_mini_badge')), findsOneWidget);
+    expect(find.textContaining('0 / 365일'), findsOneWidget);
+
+    // 타임테이블 30분 칸 1개 클릭 -> 미니 배지 즉시 1 / 365일 반영
+    await tester.ensureVisible(find.byKey(const Key('timetable_slot_0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('timetable_slot_0')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1 / 365일'), findsOneWidget);
+
+    // 미니 배지 탭 -> 통계 탭 복귀 후 1 / 365일 및 채워짐 확인
+    await tester.ensureVisible(find.byKey(const Key('planner_rgb_mini_badge')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('planner_rgb_mini_badge')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('rgb_ring_count_text'))).data,
+      '1 / 365일',
+    );
+    expect(find.text('채워짐'), findsOneWidget);
+
+    // 휠 탭 인터랙션으로 다른 날짜 색상 검사 및 연도 전환
+    final wheelArea = find.byKey(const Key('rgb_wheel_gesture_area'));
+    await tester.ensureVisible(wheelArea);
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getCenter(wheelArea) + const Offset(75, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('미기록'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('rgb_ring_prev_year')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('rgb_ring_prev_year')));
+    await tester.pumpAndSettle();
+    expect(find.text('2025년 RGB 원형 기록'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('rgb_ring_next_year')));
+    await tester.pumpAndSettle();
+    expect(find.text('2026년 RGB 원형 기록'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 2026년 365일 전체 기록 시 365 / 365일, 100%, '365일 RGB 완성!' 및 360px 양 테마 무오버플로우 확인
+    final allDays2026 = <String, int>{};
+    for (var day = 1; day <= 365; day++) {
+      final date = dateFromDayOfYear(2026, day);
+      allDays2026[focusDateKey(date)] = 600;
+    }
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      PlannerStorage.dailyFocusSecondsKey: jsonEncode(allDays2026),
+    });
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        key: UniqueKey(),
+        enableMobileAds: false,
+        clock: fixedClock,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('subtab_stats')));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('rgb_ring_count_text'))).data,
+      '365 / 365일',
+    );
+    expect(find.text('100%'), findsOneWidget);
+    expect(find.byKey(const Key('rgb_ring_completed_badge')), findsOneWidget);
+    expect(find.text('365일 RGB 완성!'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 라이트 모드에서도 365일 RGB 차트 무오버플로우 확인
+    await tester.ensureVisible(find.byKey(const Key('toggle_theme_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('toggle_theme_button')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  test('26종 시험 카탈로그(수능~자격증) 자동 시간표 및 CsatSettings 직접 추가 과목 직렬화를 검증한다', () {
+    const expectedNames = <String>[
+      '수능',
+      '간호',
+      '로스쿨',
+      'LEET',
+      '편입',
+      '경찰',
+      '소방',
+      '공무원',
+      '임용 유아',
+      '임용 초등',
+      '임용 중등',
+      '임용 특수',
+      '군무원',
+      '회계사',
+      '공인중개사',
+      '세무사',
+      '관세사',
+      '법무사',
+      '노무사',
+      '감정평가사',
+      '변리사',
+      '행정사',
+      '보험계리사',
+      '고시',
+      '어학',
+      '자격증',
+    ];
+
+    expect(allExamPresets.length, 26);
+    expect(allExamPresets.map((p) => p.id).toSet().length, 26);
+    expect(
+      allExamPresets.map((p) => p.name).toSet(),
+      containsAll(expectedNames),
+    );
+
+    for (final preset in allExamPresets) {
+      expect(preset.periods, isNotEmpty, reason: '${preset.name} 시간표 존재');
+      for (final period in preset.periods) {
+        expect(period.durationMinutes, inInclusiveRange(1, 300));
+      }
+    }
+
+    var settings = const CsatSettings().copyWith(selectedPresetId: 'realtor');
+    expect(settings.activePreset.name, '공인중개사');
+
+    const customPeriod = CsatPeriod(
+      id: 'custom_1',
+      periodLabel: '직접 추가',
+      subjectName: '민법 하프',
+      startHour: 9,
+      startMinute: 0,
+      endHour: 9,
+      endMinute: 45,
+      durationMinutes: 45,
+      warningBeforeMinutes: 5,
+      detailNote: '직접 추가 · 종료 5분 전 예비령',
+      isCustom: true,
+    );
+    settings = settings.addCustomPeriod('realtor', customPeriod);
+    expect(settings.periodsForPreset(settings.activePreset).length, 4);
+
+    final restored = CsatSettings.fromJson(settings.toJson());
+    expect(restored.selectedPresetId, 'realtor');
+    expect(restored.periodsForPreset(restored.activePreset).last.subjectName,
+        '민법 하프');
+    expect(restored.periodsForPreset(restored.activePreset).last.isCustom,
+        isTrue);
+
+    final afterDelete = restored.deleteCustomPeriod('realtor', 'custom_1');
+    expect(afterDelete.periodsForPreset(afterDelete.activePreset).length, 3);
+  });
+
+  testWidgets('26종 시험 선택 시 자동 시간표가 설정되고 수동 과목·시간 추가, 360px 양 테마 무오버플로우가 동작한다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
+    await tester.pumpAndSettle();
+    expect(find.text('수능 대비'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('open_csat_mode_button')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // 26종 시험 선택 시트에서 '공인중개사' 검색 및 선택
+    await tester.tap(find.byKey(const Key('open_exam_preset_picker_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('exam_preset_search_field')),
+      '공인중개사',
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('exam_preset_chip_realtor')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('exam_preset_chip_realtor')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('공인중개사 대비모드'), findsOneWidget);
+    expect(find.text('부동산학개론 · 민법'), findsOneWidget);
+    expect(find.textContaining('100분'), findsAtLeastNWidgets(1));
+    expect(tester.takeException(), isNull);
+
+    // 수동 과목 + 시간(45분) 추가
+    await tester.ensureVisible(
+      find.byKey(const Key('csat_add_custom_period_button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('csat_add_custom_period_button')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('custom_period_name_field')),
+      '민법 하프',
+    );
+    await tester.enterText(
+      find.byKey(const Key('custom_period_minutes_field')),
+      '45',
+    );
+    await tester.ensureVisible(
+      find.byKey(const Key('save_custom_period_button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_custom_period_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('민법 하프'), findsOneWidget);
+    expect(find.textContaining('45분'), findsOneWidget);
+
+    final prefs = await SharedPreferences.getInstance();
+    final loadedSettings =
+        await PlannerStorage(preferences: prefs).loadCsatSettings();
+    final customPeriod = loadedSettings.customPeriodsByPreset['realtor']!.first;
+
+    // 추가한 과목 타이머 시작 -> 00:45:00 카운트다운 확인 후 닫기
+    await tester.ensureVisible(find.byKey(Key('csat_start_${customPeriod.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('csat_start_${customPeriod.id}')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('csat_remaining_time'))).data,
+      '00:45:00',
+    );
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const Key('csat_timer_close_button')));
+    await tester.pumpAndSettle();
+
+    // 수동 추가 과목 삭제 확인
+    await tester.ensureVisible(
+      find.byKey(Key('csat_delete_custom_${customPeriod.id}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('csat_delete_custom_${customPeriod.id}')));
+    await tester.pumpAndSettle();
+    expect(find.text('민법 하프'), findsNothing);
+
+    // 1번 탭 복귀 시 상단 우측 버튼 '공인중개사 대비' 반영 및 360px 양 테마 무오버플로우 확인
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('공인중개사 대비'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const Key('toggle_theme_button')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // 재시작 후 선택한 시험('공인중개사') 유지 확인
+    await tester.pumpWidget(
+      Grade5PlannerApp(key: UniqueKey(), enableMobileAds: false),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('공인중개사 대비'), findsOneWidget);
+  });
+}
+
+class _FakeDndService implements DndService {
+  _FakeDndService(this.availability);
+
+  DndAvailability availability;
+  bool isDndActive = false;
+  int enableCalls = 0;
+  int restoreCalls = 0;
+  int openSettingsCalls = 0;
+
+  @override
+  Future<DndAvailability> getAvailability() async => availability;
+
+  @override
+  Future<bool> enableDnd() async {
+    enableCalls += 1;
+    if (availability != DndAvailability.granted) {
+      return false;
+    }
+    isDndActive = true;
+    return true;
+  }
+
+  @override
+  Future<bool> restoreDnd() async {
+    restoreCalls += 1;
+    final wasActive = isDndActive;
+    isDndActive = false;
+    return wasActive;
+  }
+
+  @override
+  Future<bool> openPolicyAccessSettings() async {
+    openSettingsCalls += 1;
+    return true;
+  }
+}

@@ -1,0 +1,6 @@
+# 본 파일을 복사해 android/key.properties 로 저장한 뒤 실제 키스토어 값을 입력하세요.
+# (android/key.properties 및 *.jks 파일은 .gitignore 에 의해 Git 커밋에서 자동 제외됩니다.)
+storePassword=여기에_키스토어_비밀번호
+keyPassword=여기에_키_비밀번호
+keyAlias=upload
+storeFile=C:/dev/keystore/upload-keystore.jks
