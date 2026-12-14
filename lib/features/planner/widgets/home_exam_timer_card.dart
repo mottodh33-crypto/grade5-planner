@@ -146,7 +146,7 @@ class _HomeExamTimerCardState extends State<HomeExamTimerCard> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '수능·공무원·경찰·소방 등 26종 자동 · 수동',
+                      '26종 자동 · 수동 (오늘 순공시간 자동 합산)',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.caption(context),

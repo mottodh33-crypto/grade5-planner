@@ -30,8 +30,10 @@ class PlannerStorage {
   static const String themeModeKey = 'theme_mode_v1';
   static const String universityGpaKey = 'university_gpa_v1';
   static const String weeklyTimetableKey = 'weekly_timetable_v1';
+  static const String dailyGoalMinutesKey = 'daily_focus_goal_minutes_v1';
 
   static const String defaultSessionId = 'session_default';
+  static const int defaultDailyGoalMinutes = 480;
 
   final SharedPreferences? _injectedPreferences;
 
@@ -347,5 +349,17 @@ class PlannerStorage {
   Future<void> saveWeeklyTimetable(WeeklyTimetableStore store) async {
     final prefs = await _prefs();
     await prefs.setString(weeklyTimetableKey, jsonEncode(store.toJson()));
+  }
+
+  Future<int> loadDailyGoalMinutes() async {
+    final prefs = await _prefs();
+    final stored = prefs.getInt(dailyGoalMinutesKey);
+    if (stored == null) return defaultDailyGoalMinutes;
+    return stored.clamp(30, 960);
+  }
+
+  Future<void> saveDailyGoalMinutes(int minutes) async {
+    final prefs = await _prefs();
+    await prefs.setInt(dailyGoalMinutesKey, minutes.clamp(30, 960));
   }
 }

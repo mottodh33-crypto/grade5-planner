@@ -16,7 +16,6 @@ import '../../../theme/app_tokens.dart';
 import '../../../utils/focus_time_formatter.dart';
 import '../../../widgets/exam_session_bar.dart';
 import '../../../widgets/flat_card.dart';
-import '../../../widgets/progress_bar.dart';
 import '../csat/csat_mode_screen.dart';
 import '../csat/csat_timer_screen.dart';
 import '../focus/focus_timer_screen.dart';
@@ -26,6 +25,7 @@ import 'widgets/daily_task_sheet.dart';
 import 'widgets/delete_confirm_dialog.dart';
 import 'widgets/exam_info_sheet.dart';
 import 'widgets/home_exam_timer_card.dart';
+import 'widgets/pure_study_hero_card.dart';
 import 'widgets/study_log_card.dart';
 import 'widgets/study_log_sheet.dart';
 import 'widgets/study_stats_card.dart';
@@ -79,6 +79,8 @@ class PlannerScreen extends StatefulWidget {
     this.weeklyTimetable = const WeeklyTimetableStore(),
     this.onUpdateWeeklyTimetable,
     this.timetableImagePicker,
+    this.dailyGoalMinutes = 480,
+    this.onUpdateDailyGoalMinutes,
   });
 
   final List<ExamSession> sessions;
@@ -129,6 +131,8 @@ class PlannerScreen extends StatefulWidget {
   final Future<void> Function(WeeklyTimetableStore next)?
       onUpdateWeeklyTimetable;
   final TimetableImagePicker? timetableImagePicker;
+  final int dailyGoalMinutes;
+  final Future<void> Function(int minutes)? onUpdateDailyGoalMinutes;
 
   @override
   State<PlannerScreen> createState() => _PlannerScreenState();
@@ -377,6 +381,119 @@ class _PlannerScreenState extends State<PlannerScreen> {
     await widget.onAddDailyTask(createdTask);
   }
 
+  Future<void> _editDailyGoal(BuildContext context) async {
+    final updatedMinutes = await showDailyGoalSheet(
+      context,
+      currentMinutes: widget.dailyGoalMinutes,
+    );
+    if (updatedMinutes == null || !mounted) return;
+    await widget.onUpdateDailyGoalMinutes?.call(updatedMinutes);
+  }
+
+  Future<void> _quickAddSubject(String name) async {
+    final created = StudySubject(
+      id: 'subj_quick_${DateTime.now().microsecondsSinceEpoch}',
+      name: name,
+      credits: 4,
+      targetGrade: 2,
+      colorIndex: widget.activeSession.subjects.length,
+    );
+    await widget.onAddSubject(created);
+  }
+
+  Future<void> _handleQuickStartFocus(BuildContext context) async {
+    const freeSubject = StudySubject(
+      id: '_free_focus',
+      name: '자유 순공',
+      credits: 1,
+      targetGrade: 1,
+    );
+    final subjects = widget.activeSession.subjects;
+    if (subjects.isEmpty) {
+      await _openFocusTimer(context, freeSubject);
+      return;
+    }
+    if (subjects.length == 1) {
+      await _openFocusTimer(context, subjects.first);
+      return;
+    }
+
+    final picked = await showModalBottomSheet<StudySubject>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetContext) {
+        final palette = AppPalette.of(sheetContext);
+        return SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(AppSpacing.cardPadding),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  '어떤 과목 순공을 시작할까요?',
+                  style: AppTextStyles.title(sheetContext),
+                ),
+                const SizedBox(height: 12),
+                for (final subject in subjects) ...<Widget>[
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                    leading: Container(
+                      width: 12,
+                      height: 12,
+                      decoration: BoxDecoration(
+                        color: AppSubjectColors.at(subject.colorIndex),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    title: Text(
+                      subject.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.bodySemiBold(sheetContext),
+                    ),
+                    trailing: Text(
+                      formatFocusHms(subject.focusSeconds),
+                      style: AppTextStyles.tabular(
+                        AppTextStyles.caption(sheetContext).copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    onTap: () => Navigator.of(sheetContext).pop(subject),
+                  ),
+                ],
+                Divider(
+                  height: 1,
+                  color: palette.border.withValues(alpha: 0.6),
+                ),
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                  leading: Icon(
+                    Icons.timer_outlined,
+                    size: 18,
+                    color: palette.primary,
+                  ),
+                  title: Text(
+                    '자유 순공 (과목 미지정)',
+                    style: AppTextStyles.bodySemiBold(sheetContext).copyWith(
+                      color: palette.primary,
+                    ),
+                  ),
+                  onTap: () => Navigator.of(sheetContext).pop(freeSubject),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (picked == null || !mounted) return;
+    await _openFocusTimer(this.context, picked);
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
@@ -384,11 +501,8 @@ class _PlannerScreenState extends State<PlannerScreen> {
     final subjects = widget.activeSession.subjects;
     final totalCompleted = widget.activeSession.totalCompletedSteps;
     final totalSteps = widget.activeSession.totalSteps;
-    final overallProgress =
-        totalSteps == 0 ? 0.0 : totalCompleted / totalSteps;
-    final overallPercent = (overallProgress * 100).round();
-    final hasExamTitle = examInfo.title.trim().isNotEmpty;
-    final hasExamDate = examInfo.examDate != null;
+    final totalSubjectFocusSeconds =
+        subjects.fold<int>(0, (sum, item) => sum + item.focusSeconds);
     final dateText =
         '${widget.selectedDate.month}. ${widget.selectedDate.day} (${koreanWeekdayShort(widget.selectedDate)})';
 
@@ -441,132 +555,22 @@ class _PlannerScreenState extends State<PlannerScreen> {
                           onOpenCsatMode: () => _openCsatMode(context),
                         ),
                         const SizedBox(height: 14),
-                        FlatCard(
-                          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: <Widget>[
-                              Wrap(
-                                alignment: WrapAlignment.center,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                spacing: 6,
-                                runSpacing: 2,
-                                children: <Widget>[
-                                  Text(
-                                    hasExamTitle
-                                        ? examInfo.title.trim()
-                                        : '시험 일정을 설정해 주세요',
-                                    style: AppTextStyles.caption(context)
-                                        .copyWith(
-                                      fontWeight: FontWeight.w600,
-                                      color: hasExamTitle
-                                          ? palette.textBody
-                                          : palette.textSecondary,
-                                    ),
-                                  ),
-                                  if (hasExamDate)
-                                    Text(
-                                      '시험일 ${examInfo.formattedDate}',
-                                      style: AppTextStyles.tabular(
-                                        AppTextStyles.caption(context),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Center(
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Text(
-                                    formatFocusHms(
-                                        widget.selectedDateFocusSeconds),
-                                    key: const Key('today_focus_time'),
-                                    style: AppTextStyles.displayNumeric(context)
-                                        .copyWith(
-                                      fontSize: 46,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: -0.5,
-                                      color: widget.selectedDateFocusSeconds > 0
-                                          ? palette.textPrimary
-                                          : palette.textBody,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              if (!widget.isSelectedDateToday) ...<Widget>[
-                                const SizedBox(height: 6),
-                                Center(
-                                  child: Material(
-                                    color: palette.primaryTint,
-                                    borderRadius: BorderRadius.circular(
-                                      AppRadius.pill,
-                                    ),
-                                    child: InkWell(
-                                      onTap: () {
-                                        HapticFeedback.lightImpact();
-                                        widget.onJumpToday();
-                                      },
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadius.pill,
-                                      ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 4,
-                                        ),
-                                        child: Text(
-                                          '오늘로 돌아가기',
-                                          style: AppTextStyles.caption(context)
-                                              .copyWith(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w700,
-                                            color: palette.primary,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                              const SizedBox(height: 14),
-                              Divider(
-                                height: 1,
-                                thickness: 1,
-                                color: palette.border.withValues(alpha: 0.55),
-                              ),
-                              const SizedBox(height: 12),
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: <Widget>[
-                                  Flexible(
-                                    child: Text(
-                                      '전체 회독 진행률',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppTextStyles.caption(context),
-                                    ),
-                                  ),
-                                  const SizedBox(width: AppSpacing.elementGap),
-                                  Text(
-                                    '$totalCompleted / $totalSteps 완료 · $overallPercent%',
-                                    key: const Key('overall_progress_text'),
-                                    style: AppTextStyles.tabular(
-                                      AppTextStyles.caption(context).copyWith(
-                                        fontWeight: FontWeight.w700,
-                                        color: (totalSteps > 0 &&
-                                                totalCompleted == totalSteps)
-                                            ? palette.primary
-                                            : palette.textPrimary,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              StudyProgressBar(progress: overallProgress),
-                            ],
-                          ),
+                        PureStudyHeroCard(
+                          selectedDateFocusSeconds:
+                              widget.selectedDateFocusSeconds,
+                          dailyGoalMinutes: widget.dailyGoalMinutes,
+                          dailyFocusSeconds: widget.dailyFocusSeconds,
+                          selectedDate: widget.selectedDate,
+                          today: (widget.clock ?? DateTime.now)(),
+                          isSelectedDateToday: widget.isSelectedDateToday,
+                          examInfo: examInfo,
+                          totalCompletedSteps: totalCompleted,
+                          totalSteps: totalSteps,
+                          subjects: subjects,
+                          onJumpToday: widget.onJumpToday,
+                          onEditDailyGoal: () => _editDailyGoal(context),
+                          onQuickStartFocus: () =>
+                              _handleQuickStartFocus(context),
                         ),
                         const SizedBox(height: 10),
                         Row(
@@ -597,6 +601,56 @@ class _PlannerScreenState extends State<PlannerScreen> {
                         ),
                         const SizedBox(height: AppSpacing.sectionGap),
                         if (_subTabIndex == 0) ...<Widget>[
+                          Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: Text(
+                                  '과목별 순공 타이머',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyles.title(context),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: palette.primaryTint,
+                                  borderRadius:
+                                      BorderRadius.circular(AppRadius.pill),
+                                ),
+                                child: Text(
+                                  subjects.isEmpty
+                                      ? '과목별 측정'
+                                      : '${subjects.length}과목 · 총 ${formatFocusCompactDuration(totalSubjectFocusSeconds)}',
+                                  style: AppTextStyles.tabular(
+                                    AppTextStyles.caption(context).copyWith(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.primary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: AppSpacing.elementGap),
+                          TimerSubjectList(
+                            subjects: subjects,
+                            onAddSubject: () => _addSubject(context),
+                            onQuickAddSubject: _quickAddSubject,
+                            onStartFocus: (subject) =>
+                                _openFocusTimer(context, subject),
+                            onEditSubject: (subject) =>
+                                _editSubject(context, subject),
+                            onDeleteSubject: (subject) =>
+                                _deleteSubject(context, subject),
+                            onOpenTextbookTab: () => _selectSubTab(1),
+                          ),
+                          const SizedBox(height: AppSpacing.sectionGap),
                           HomeExamTimerCard(
                             csatSettings: widget.csatSettings,
                             now: (widget.clock ?? DateTime.now)(),
@@ -637,37 +691,6 @@ class _PlannerScreenState extends State<PlannerScreen> {
                               context,
                               initialManualMode: true,
                             ),
-                          ),
-                          const SizedBox(height: AppSpacing.sectionGap),
-                          Row(
-                            children: <Widget>[
-                              Expanded(
-                                child: Text(
-                                  '내 공부 과목 · 자유 순공',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTextStyles.bodySemiBold(context)
-                                      .copyWith(fontSize: 14.5),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                '스톱워치 · 회독 연동',
-                                style: AppTextStyles.caption(context),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: AppSpacing.elementGap),
-                          TimerSubjectList(
-                            subjects: subjects,
-                            onAddSubject: () => _addSubject(context),
-                            onStartFocus: (subject) =>
-                                _openFocusTimer(context, subject),
-                            onEditSubject: (subject) =>
-                                _editSubject(context, subject),
-                            onDeleteSubject: (subject) =>
-                                _deleteSubject(context, subject),
-                            onOpenTextbookTab: () => _selectSubTab(1),
                           ),
                         ] else if (_subTabIndex == 1)
                           _TextbookSubTab(

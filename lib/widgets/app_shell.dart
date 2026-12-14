@@ -63,6 +63,7 @@ class _AppShellState extends State<AppShell> {
   CsatSettings _csatSettings = const CsatSettings();
   UniversityGpaData _universityGpa = const UniversityGpaData();
   WeeklyTimetableStore _weeklyTimetable = const WeeklyTimetableStore();
+  int _dailyGoalMinutes = PlannerStorage.defaultDailyGoalMinutes;
   late DateTime _selectedDate;
   bool _isLoading = true;
 
@@ -107,6 +108,7 @@ class _AppShellState extends State<AppShell> {
     final loadedCsatSettings = await widget.storage.loadCsatSettings();
     final loadedUniversityGpa = await widget.storage.loadUniversityGpa();
     final loadedWeeklyTimetable = await widget.storage.loadWeeklyTimetable();
+    final loadedDailyGoalMinutes = await widget.storage.loadDailyGoalMinutes();
     if (!mounted) return;
     setState(() {
       _sessions = loadedSessions;
@@ -117,6 +119,7 @@ class _AppShellState extends State<AppShell> {
       _csatSettings = loadedCsatSettings;
       _universityGpa = loadedUniversityGpa;
       _weeklyTimetable = loadedWeeklyTimetable;
+      _dailyGoalMinutes = loadedDailyGoalMinutes;
       _isLoading = false;
     });
   }
@@ -212,6 +215,12 @@ class _AppShellState extends State<AppShell> {
   Future<void> _updateWeeklyTimetable(WeeklyTimetableStore next) async {
     setState(() => _weeklyTimetable = next);
     await widget.storage.saveWeeklyTimetable(next);
+  }
+
+  Future<void> _updateDailyGoalMinutes(int minutes) async {
+    final normalized = minutes.clamp(30, 960);
+    setState(() => _dailyGoalMinutes = normalized);
+    await widget.storage.saveDailyGoalMinutes(normalized);
   }
 
   Future<void> _addSubject(StudySubject created) async {
@@ -483,6 +492,8 @@ class _AppShellState extends State<AppShell> {
               weeklyTimetable: _weeklyTimetable,
               onUpdateWeeklyTimetable: _updateWeeklyTimetable,
               timetableImagePicker: widget.timetableImagePicker,
+              dailyGoalMinutes: _dailyGoalMinutes,
+              onUpdateDailyGoalMinutes: _updateDailyGoalMinutes,
             ),
             CalculatorScreen(
               sessions: _sessions,

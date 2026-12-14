@@ -3030,6 +3030,148 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+
+  test('formatFocusCompactDuration, 최근 7일 순공 합계 및 연속 순공 일수를 정확히 계산한다', () {
+    expect(formatFocusCompactDuration(0), '0분');
+    expect(formatFocusCompactDuration(45), '45초');
+    expect(formatFocusCompactDuration(1500), '25분');
+    expect(formatFocusCompactDuration(7200), '2시간');
+    expect(formatFocusCompactDuration(8100), '2시간 15분');
+
+    final anchor = DateTime(2026, 12, 15, 10, 0);
+    final focusMap = <String, int>{
+      '2026-12-15': 3600,
+      '2026-12-14': 7200,
+      '2026-12-13': 1800,
+      // 12-12 공백 -> 연속 순공은 3일
+      '2026-12-11': 5400,
+      // 7일 창(12-09 ~ 12-15) 밖 데이터
+      '2026-12-01': 99999,
+    };
+    expect(
+      computeRecentFocusSeconds(focusMap, anchorDate: anchor, days: 7),
+      3600 + 7200 + 1800 + 5400,
+    );
+    expect(computeFocusStreakDays(focusMap, today: anchor), 3);
+
+    // 오늘 미측정이라도 어제 기록이 있으면 어제부터 연속 일수 유지
+    final graceMap = <String, int>{
+      '2026-12-14': 3600,
+      '2026-12-13': 3600,
+    };
+    expect(computeFocusStreakDays(graceMap, today: anchor), 2);
+
+    // 오늘·어제 모두 0이면 연속 순공 0
+    expect(
+      computeFocusStreakDays(
+        const <String, int>{'2026-12-12': 3600},
+        today: anchor,
+      ),
+      0,
+    );
+  });
+
+  testWidgets('순공시간 히어로 카드(일일 목표 설정·영구 저장, 1탭 자유 순공, 1초 과목 추가)를 360px 양 테마에서 검증한다',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    var fakeNow = DateTime(2026, 12, 15, 14, 0, 0);
+    DateTime clock() => fakeNow;
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(enableMobileAds: false, clock: clock),
+    );
+    await tester.pumpAndSettle();
+
+    // 1) 순공 히어로 카드 및 기본 8시간 목표·텔레메트리 확인
+    expect(find.byKey(const Key('pure_study_hero_card')), findsOneWidget);
+    expect(find.text('목표 8시간'), findsOneWidget);
+    expect(find.byKey(const Key('hero_quick_focus_button')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('hero_week_focus_text'))).data,
+      '0분',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('hero_streak_days_text'))).data,
+      '0일째',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('hero_daily_avg_text'))).data,
+      '0분',
+    );
+
+    // 2) 하루 목표 10시간으로 변경 및 재시작 영속성 확인
+    await tester.tap(find.byKey(const Key('edit_daily_goal_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('goal_preset_10')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_daily_goal_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('목표 10시간'), findsOneWidget);
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        key: UniqueKey(),
+        enableMobileAds: false,
+        clock: clock,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('목표 10시간'), findsOneWidget);
+
+    // 3) 히어로 '지금 바로 순공 시작하기' -> 자유 순공 120초 집중 저장 -> 텔레메트리 즉시 반영
+    await tester.ensureVisible(find.byKey(const Key('hero_quick_focus_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('hero_quick_focus_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('자유 순공'), findsOneWidget);
+    fakeNow = fakeNow.add(const Duration(seconds: 120));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('focus_finish_save_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('focus_complete_confirm_button')));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('today_focus_time'))).data,
+      '00:02:00',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('hero_week_focus_text'))).data,
+      '2분',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('hero_streak_days_text'))).data,
+      '1일째',
+    );
+
+    // 4) 1초 과목 추가('+ 국어') 동작 확인
+    await tester.ensureVisible(find.byKey(const Key('quick_add_subject_국어')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('quick_add_subject_국어')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('empty_add_subject_button')),
+        matching: find.text('+ 첫 과목 추가하기'),
+      ),
+      findsNothing,
+    );
+    expect(find.text('국어 순공 바로 시작'), findsOneWidget);
+
+    // 5) 라이트 모드 전환 후 360px 무오버플로우 확인
+    await tester.ensureVisible(find.byKey(const Key('toggle_theme_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('toggle_theme_button')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _FakeTimetableImagePicker implements TimetableImagePicker {

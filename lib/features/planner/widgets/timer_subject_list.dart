@@ -18,7 +18,17 @@ class TimerSubjectList extends StatelessWidget {
     required this.onEditSubject,
     required this.onDeleteSubject,
     required this.onOpenTextbookTab,
+    this.onQuickAddSubject,
   });
+
+  static const List<String> _quickSubjectNames = <String>[
+    '국어',
+    '수학',
+    '영어',
+    '한국사',
+    '탐구',
+    '전공',
+  ];
 
   final List<StudySubject> subjects;
   final VoidCallback onAddSubject;
@@ -26,10 +36,13 @@ class TimerSubjectList extends StatelessWidget {
   final ValueChanged<StudySubject> onEditSubject;
   final ValueChanged<StudySubject> onDeleteSubject;
   final VoidCallback onOpenTextbookTab;
+  final ValueChanged<String>? onQuickAddSubject;
 
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
+    final totalFocusSeconds =
+        subjects.fold<int>(0, (sum, item) => sum + item.focusSeconds);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -43,8 +56,8 @@ class TimerSubjectList extends StatelessWidget {
                 Row(
                   children: <Widget>[
                     Container(
-                      width: 36,
-                      height: 36,
+                      width: 38,
+                      height: 38,
                       decoration: BoxDecoration(
                         color: palette.primaryTint,
                         borderRadius: BorderRadius.circular(AppRadius.control),
@@ -52,7 +65,7 @@ class TimerSubjectList extends StatelessWidget {
                       alignment: Alignment.center,
                       child: Icon(
                         Icons.play_circle_outline,
-                        size: 20,
+                        size: 21,
                         color: palette.primary,
                       ),
                     ),
@@ -71,20 +84,59 @@ class TimerSubjectList extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  '과목을 추가하면 타이머 측정, 교재 회독 체크, 5등급제 내신 계산기가 하나로 연동됩니다.',
+                  '자주 공부하는 과목을 1초 만에 추가하거나 직접 등록해 과목별 순공시간을 쌓아보세요.',
                   style: AppTextStyles.caption(context),
                 ),
+                if (onQuickAddSubject != null) ...<Widget>[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: <Widget>[
+                      for (final name in _quickSubjectNames)
+                        Material(
+                          color: palette.surfaceElevated,
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            key: Key('quick_add_subject_$name'),
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              onQuickAddSubject!(name);
+                            },
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 7,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.pill),
+                                border: Border.all(
+                                  color: palette.border.withValues(alpha: 0.7),
+                                  width: 1,
+                                ),
+                              ),
+                              child: Text(
+                                '+ $name',
+                                style: AppTextStyles.caption(context).copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.textBody,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
                     key: const Key('empty_add_subject_button'),
                     onPressed: onAddSubject,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: palette.primaryTint,
-                      foregroundColor: palette.primary,
-                      minimumSize: const Size.fromHeight(44),
-                    ),
                     child: const Text('+ 첫 과목 추가하기'),
                   ),
                 ),
@@ -105,6 +157,7 @@ class TimerSubjectList extends StatelessWidget {
                     ),
                   _TimerSubjectRow(
                     subject: subjects[i],
+                    totalFocusSeconds: totalFocusSeconds,
                     onStartFocus: () => onStartFocus(subjects[i]),
                     onEdit: () => onEditSubject(subjects[i]),
                     onDelete: () => onDeleteSubject(subjects[i]),
@@ -160,6 +213,7 @@ class TimerSubjectList extends StatelessWidget {
 class _TimerSubjectRow extends StatelessWidget {
   const _TimerSubjectRow({
     required this.subject,
+    required this.totalFocusSeconds,
     required this.onStartFocus,
     required this.onEdit,
     required this.onDelete,
@@ -167,6 +221,7 @@ class _TimerSubjectRow extends StatelessWidget {
   });
 
   final StudySubject subject;
+  final int totalFocusSeconds;
   final VoidCallback onStartFocus;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
@@ -177,6 +232,12 @@ class _TimerSubjectRow extends StatelessWidget {
     final palette = AppPalette.of(context);
     final accent = AppSubjectColors.at(subject.colorIndex);
     final hasMemo = subject.scopeMemo.trim().isNotEmpty;
+    final shareRatio = totalFocusSeconds <= 0
+        ? 0.0
+        : (subject.focusSeconds / totalFocusSeconds).clamp(0.0, 1.0);
+    final sharePercent = totalFocusSeconds <= 0
+        ? 0
+        : ((subject.focusSeconds * 100) / totalFocusSeconds).round();
 
     return Padding(
       key: Key('timer_subject_row_${subject.id}'),
@@ -194,11 +255,11 @@ class _TimerSubjectRow extends StatelessWidget {
                 onStartFocus();
               },
               child: const SizedBox(
-                width: 40,
-                height: 40,
+                width: 44,
+                height: 44,
                 child: Icon(
                   Icons.play_arrow_rounded,
-                  size: 24,
+                  size: 26,
                   color: Color(0xFFFFFFFF),
                 ),
               ),
@@ -241,6 +302,43 @@ class _TimerSubjectRow extends StatelessWidget {
                         ),
                       ),
                     ],
+                    if (totalFocusSeconds > 0) ...<Widget>[
+                      const SizedBox(height: 6),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Container(
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: palette.border.withValues(alpha: 0.65),
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.pill),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: FractionallySizedBox(
+                                  widthFactor: shareRatio,
+                                  heightFactor: 1,
+                                  child: Container(color: accent),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '$sharePercent%',
+                            style: AppTextStyles.tabular(
+                              AppTextStyles.caption(context).copyWith(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -252,7 +350,8 @@ class _TimerSubjectRow extends StatelessWidget {
             key: Key('subject_focus_time_${subject.id}'),
             style: AppTextStyles.tabular(
               AppTextStyles.bodySemiBold(context).copyWith(
-                fontSize: 15,
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
                 color: subject.focusSeconds > 0
                     ? palette.textPrimary
                     : palette.textSecondary,
