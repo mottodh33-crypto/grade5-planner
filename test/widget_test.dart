@@ -2539,6 +2539,238 @@ void main() {
     expect(find.text('개별'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  test('수험·공시생 모드, 교시 프리셋 6종, 복수 블록 추가, 시즌 복사를 검증한다', () {
+    expect(
+      termLabelFor(TimetableSchoolLevel.examinee, TimetableTerm.semester1),
+      '기본 루틴',
+    );
+    expect(
+      termLabelFor(TimetableSchoolLevel.examinee, TimetableTerm.summerBreak),
+      '기출·심화',
+    );
+    expect(
+      termLabelFor(TimetableSchoolLevel.examinee, TimetableTerm.semester2),
+      '파이널·실모',
+    );
+    expect(
+      termLabelFor(TimetableSchoolLevel.examinee, TimetableTerm.winterBreak),
+      '직장인·주말',
+    );
+
+    final workerDefaults = TimetableBellSettings.defaultFor(
+      TimetableSchoolLevel.examinee,
+      TimetableTerm.winterBreak,
+    );
+    expect(workerDefaults.startHour, 6);
+    expect(workerDefaults.endHour, 23);
+    expect(workerDefaults.showWeekend, isTrue);
+
+    expect(allTimetableBellPresets.length, 6);
+    expect(allTimetableBellPresets[2].id, 'csatRoutine');
+    expect(allTimetableBellPresets[3].settings.classDurationMinutes, 90);
+
+    var store = const WeeklyTimetableStore().selectScope(
+      level: TimetableSchoolLevel.examinee,
+      term: TimetableTerm.winterBreak,
+    );
+    expect(store.activeKey, 'examinee_y1_winterBreak');
+    expect(describeScopeKey(store.activeKey), '수험·공시생 · 직장인·주말');
+
+    var seq = 0;
+    String nextId() => 'copy_${++seq}';
+
+    store = store
+        .updateActiveTitle('직장인 합격 루틴')
+        .upsertBlocks(<WeeklyTimetableBlock>[
+      WeeklyTimetableBlock(
+        id: 'orig_1',
+        dayOfWeek: 2,
+        startMinute: 540,
+        endMinute: 630,
+        subjectName: '행정법',
+      ),
+      WeeklyTimetableBlock(
+        id: 'orig_2',
+        dayOfWeek: 4,
+        startMinute: 540,
+        endMinute: 630,
+        subjectName: '행정법',
+      ),
+    ]).setSubjectSharedImage(
+      '행정법',
+      const TimetableCoverImage(presetId: 'exam_sprint'),
+    );
+
+    store = store.selectScope(term: TimetableTerm.summerBreak);
+    expect(store.activeKey, 'examinee_y1_summerBreak');
+    store = store.copyPageFrom('examinee_y1_winterBreak', idGenerator: nextId);
+
+    final copied = store.activePage;
+    expect(copied.title, '직장인 합격 루틴');
+    expect(copied.blocks.length, 2);
+    expect(copied.blocks[0].id, isNot('orig_1'));
+    expect(
+      copied.resolveImageForBlock(copied.blocks[0])?.presetId,
+      'exam_sprint',
+    );
+  });
+
+  testWidgets('수험·공시생 시간표, 교시 프리셋, 복수 요일 추가, 도장 찍기, 일괄 사진 꾸미기, 시즌 복사, 제목/PNG 저장을 검증한다',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final fakePicker = _FakeTimetableImagePicker(<String>[
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    ]);
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        enableMobileAds: false,
+        timetableImagePicker: fakePicker,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('subtab_timetable')));
+    await tester.pumpAndSettle();
+
+    // 1) 수험·공시생 -> 직장인·주말 기본 06:00~23:00 확인
+    await tester.ensureVisible(find.byKey(const Key('tt_level_examinee')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_level_examinee')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('tt_term_winterBreak')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_term_winterBreak')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tt_time_range_text'))).data,
+      '06:00 ~ 23:00',
+    );
+
+    // 2) 교시 프리셋 '공시 3블록 (90분)' 적용 -> 08:00 ~ 23:00 확인
+    await tester.ensureVisible(find.byKey(const Key('tt_bell_settings_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_bell_settings_button')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('tt_bell_preset_civilThreeBlock')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_bell_preset_civilThreeBlock')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('tt_bell_save_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_bell_save_button')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tt_time_range_text'))).data,
+      '08:00 ~ 23:00',
+    );
+
+    // 3) 시간표 상단 제목 편집
+    await tester.ensureVisible(find.byKey(const Key('tt_edit_title_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_edit_title_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('tt_title_input_field')),
+      '올해 꼭 합격한다',
+    );
+    await tester.tap(find.byKey(const Key('tt_title_save_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('올해 꼭 합격한다'), findsOneWidget);
+
+    // 4) 복수 요일 선택: '행정법' 화·목 동시 추가
+    await tester.ensureVisible(find.byKey(const Key('tt_add_block_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_add_block_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('tt_block_subject_field')), '행정법');
+    await tester.ensureVisible(find.byKey(const Key('tt_multi_day_toggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_multi_day_toggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_block_day_2')));
+    await tester.tap(find.byKey(const Key('tt_block_day_4')));
+    await tester.tap(find.byKey(const Key('tt_block_day_1')));
+    await tester.ensureVisible(find.byKey(const Key('tt_block_save_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_block_save_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('행정법'), findsAtLeastNWidgets(2));
+
+    // 5) 과목 도장 찍기 -> 월요일 9시 빈 칸 탭으로 1초 추가
+    await tester.ensureVisible(find.byKey(const Key('tt_stamp_subject_행정법')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_stamp_subject_행정법')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('tt_empty_cell_1_9')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_empty_cell_1_9')));
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    var stored = await PlannerStorage(preferences: prefs).loadWeeklyTimetable();
+    expect(stored.activePage.blocks.length, 3);
+
+    // 6) 사진 꾸미기 일괄 적용 -> 3개 블록 모두 '공통' 배지 연동
+    await tester.ensureVisible(find.byKey(const Key('tt_batch_photo_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_batch_photo_button')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('tt_batch_pick_행정법')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_batch_pick_행정법')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('완료'));
+    await tester.pumpAndSettle();
+    expect(find.text('공통'), findsNWidgets(3));
+
+    // 7) 시즌 복사 -> 기출·심화 탭으로 전체 복사 확인
+    await tester.ensureVisible(find.byKey(const Key('tt_term_summerBreak')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_term_summerBreak')));
+    await tester.pumpAndSettle();
+    expect(find.text('공통'), findsNothing);
+
+    await tester.ensureVisible(find.byKey(const Key('tt_copy_season_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_copy_season_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('tt_copy_source_examinee_y1_winterBreak')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('올해 꼭 합격한다'), findsOneWidget);
+    expect(find.text('공통'), findsNWidgets(3));
+
+    // 8) 이미지 저장(PNG) 미리보기 다이얼로그 확인
+    await tester.ensureVisible(find.byKey(const Key('tt_export_image_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_export_image_button')));
+    await tester.pump();
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    });
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tt_export_preview_dialog')), findsOneWidget);
+    await tester.tap(find.text('확인'));
+    await tester.pumpAndSettle();
+
+    // 라이트 모드 무오버플로우 확인
+    await tester.ensureVisible(find.byKey(const Key('toggle_theme_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('toggle_theme_button')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _FakeTimetableImagePicker implements TimetableImagePicker {

@@ -1,16 +1,35 @@
-/// 주간 시간표 학교급 (고등학생 / 대학생).
+/// 주간 시간표 학교급 (고등학생 / 대학생 / 수험·공시생).
 enum TimetableSchoolLevel {
   highSchool,
-  university;
+  university,
+  examinee;
 
-  String get label => this == TimetableSchoolLevel.highSchool ? '고등학생' : '대학생';
+  String get label {
+    switch (this) {
+      case TimetableSchoolLevel.highSchool:
+        return '고등학생';
+      case TimetableSchoolLevel.university:
+        return '대학생';
+      case TimetableSchoolLevel.examinee:
+        return '수험·공시생';
+    }
+  }
 
-  List<int> get years => this == TimetableSchoolLevel.highSchool
-      ? const <int>[1, 2, 3]
-      : const <int>[1, 2, 3, 4];
+  List<int> get years {
+    switch (this) {
+      case TimetableSchoolLevel.highSchool:
+        return const <int>[1, 2, 3];
+      case TimetableSchoolLevel.university:
+        return const <int>[1, 2, 3, 4];
+      case TimetableSchoolLevel.examinee:
+        return const <int>[1];
+    }
+  }
+
+  bool get hasMultipleYears => this != TimetableSchoolLevel.examinee;
 }
 
-/// 주간 시간표 학기·방학 구분 (1학기 · 여름방학 · 2학기 · 겨울방학).
+/// 주간 시간표 학기·방학·학습 단계 구분.
 enum TimetableTerm {
   semester1,
   summerBreak,
@@ -29,6 +48,43 @@ enum TimetableTerm {
         return '겨울방학';
     }
   }
+}
+
+/// 학교급에 맞는 시즌(학기/방학 또는 수험 단계) 이름을 반환한다.
+String termLabelFor(TimetableSchoolLevel level, TimetableTerm term) {
+  if (level == TimetableSchoolLevel.examinee) {
+    switch (term) {
+      case TimetableTerm.semester1:
+        return '기본 루틴';
+      case TimetableTerm.summerBreak:
+        return '기출·심화';
+      case TimetableTerm.semester2:
+        return '파이널·실모';
+      case TimetableTerm.winterBreak:
+        return '직장인·주말';
+    }
+  }
+  return term.label;
+}
+
+/// 저장된 시간표 페이지 키(`level_yN_term`)를 사람이 읽을 수 있는 한국어 라벨로 변환한다.
+String describeScopeKey(String pageKey) {
+  final parts = pageKey.split('_');
+  if (parts.length != 3) return pageKey;
+  final level = TimetableSchoolLevel.values.firstWhere(
+    (l) => l.name == parts[0],
+    orElse: () => TimetableSchoolLevel.highSchool,
+  );
+  final year = int.tryParse(parts[1].replaceFirst('y', '')) ?? 1;
+  final term = TimetableTerm.values.firstWhere(
+    (t) => t.name == parts[2],
+    orElse: () => TimetableTerm.semester1,
+  );
+  final termName = termLabelFor(level, term);
+  if (!level.hasMultipleYears) {
+    return '${level.label} · $termName';
+  }
+  return '${level.label} $year학년 · $termName';
 }
 
 /// 하루 중 분 단위 시각(0~1440)을 HH:MM으로 포맷한다.
@@ -55,6 +111,103 @@ class TimetablePeriodSlot {
       '${formatMinuteOfDay(startMinute)}~${formatMinuteOfDay(endMinute)}';
 }
 
+/// 원클릭 교시·시간 프리셋 모델.
+class TimetableBellPreset {
+  const TimetableBellPreset({
+    required this.id,
+    required this.label,
+    required this.settings,
+  });
+
+  final String id;
+  final String label;
+  final TimetableBellSettings settings;
+}
+
+/// 고등 · 대학 · 수능/N수 · 공시 3블록 · 전문직 딥워크 · 직장인 주말 6종 프리셋.
+final List<TimetableBellPreset> allTimetableBellPresets =
+    List<TimetableBellPreset>.unmodifiable(<TimetableBellPreset>[
+  TimetableBellPreset(
+    id: 'highSchoolStandard',
+    label: '일반고 (50분/10분)',
+    settings: TimetableBellSettings(),
+  ),
+  TimetableBellPreset(
+    id: 'university75',
+    label: '대학 (75분 강의)',
+    settings: TimetableBellSettings(
+      startHour: 9,
+      endHour: 22,
+      firstPeriodStartMinute: 540,
+      classDurationMinutes: 75,
+      breakDurationMinutes: 15,
+      hasLunchBreak: true,
+      lunchAfterPeriod: 2,
+      lunchDurationMinutes: 60,
+    ),
+  ),
+  TimetableBellPreset(
+    id: 'csatRoutine',
+    label: '수능·N수 (08:40)',
+    settings: TimetableBellSettings(
+      startHour: 8,
+      endHour: 23,
+      showWeekend: true,
+      firstPeriodStartMinute: 520,
+      classDurationMinutes: 80,
+      breakDurationMinutes: 20,
+      hasLunchBreak: true,
+      lunchAfterPeriod: 2,
+      lunchDurationMinutes: 60,
+    ),
+  ),
+  TimetableBellPreset(
+    id: 'civilThreeBlock',
+    label: '공시 3블록 (90분)',
+    settings: TimetableBellSettings(
+      startHour: 8,
+      endHour: 23,
+      showWeekend: true,
+      firstPeriodStartMinute: 540,
+      classDurationMinutes: 90,
+      breakDurationMinutes: 15,
+      hasLunchBreak: true,
+      lunchAfterPeriod: 2,
+      lunchDurationMinutes: 60,
+    ),
+  ),
+  TimetableBellPreset(
+    id: 'deepWork',
+    label: '전문직 딥워크 (100분)',
+    settings: TimetableBellSettings(
+      startHour: 8,
+      endHour: 24,
+      showWeekend: true,
+      firstPeriodStartMinute: 540,
+      classDurationMinutes: 100,
+      breakDurationMinutes: 20,
+      hasLunchBreak: true,
+      lunchAfterPeriod: 2,
+      lunchDurationMinutes: 60,
+    ),
+  ),
+  TimetableBellPreset(
+    id: 'workerWeekend',
+    label: '직장인 (06~23 · 주말)',
+    settings: TimetableBellSettings(
+      startHour: 6,
+      endHour: 23,
+      showWeekend: true,
+      firstPeriodStartMinute: 360,
+      classDurationMinutes: 60,
+      breakDurationMinutes: 10,
+      hasLunchBreak: true,
+      lunchAfterPeriod: 6,
+      lunchDurationMinutes: 60,
+    ),
+  ),
+]);
+
 /// 사용자 지정 교시·수업·쉬는시간·점심시간·표시 시간대 설정.
 class TimetableBellSettings {
   TimetableBellSettings({
@@ -74,6 +227,27 @@ class TimetableBellSettings {
         breakDurationMinutes = breakDurationMinutes.clamp(0, 60),
         lunchAfterPeriod = lunchAfterPeriod.clamp(1, 8),
         lunchDurationMinutes = lunchDurationMinutes.clamp(15, 120);
+
+  factory TimetableBellSettings.defaultFor(
+    TimetableSchoolLevel level,
+    TimetableTerm term,
+  ) {
+    if (level == TimetableSchoolLevel.examinee &&
+        term == TimetableTerm.winterBreak) {
+      return TimetableBellSettings(
+        startHour: 6,
+        endHour: 23,
+        showWeekend: true,
+        firstPeriodStartMinute: 360,
+        classDurationMinutes: 60,
+        breakDurationMinutes: 10,
+        hasLunchBreak: true,
+        lunchAfterPeriod: 6,
+        lunchDurationMinutes: 60,
+      );
+    }
+    return TimetableBellSettings();
+  }
 
   final int startHour;
   final int endHour;
@@ -246,7 +420,8 @@ class WeeklyTimetableBlock {
     this.customImageOverride,
   })  : dayOfWeek = dayOfWeek.clamp(1, 7),
         startMinute = startMinute.clamp(0, 24 * 60 - 10),
-        endMinute = endMinute.clamp(startMinute.clamp(0, 24 * 60 - 10) + 10, 24 * 60),
+        endMinute =
+            endMinute.clamp(startMinute.clamp(0, 24 * 60 - 10) + 10, 24 * 60),
         colorIndex = colorIndex.clamp(0, 7);
 
   final String id;
@@ -328,7 +503,7 @@ class WeeklyTimetableBlock {
   }
 }
 
-/// 특정 학교급·학년·학기(방학)에 속한 시간표 페이지.
+/// 특정 학교급·학년·학기(방학/수험단계)에 속한 시간표 페이지.
 class WeeklyTimetablePage {
   WeeklyTimetablePage({
     required this.pageKey,
@@ -345,6 +520,19 @@ class WeeklyTimetablePage {
   final List<WeeklyTimetableBlock> blocks;
 
   static String normalizeSubjectKey(String name) => name.trim().toLowerCase();
+
+  /// 현재 페이지에 등장하는 고유 과목명 목록(대소문자/공백 정규화 중복 제거).
+  List<String> get distinctSubjectNames {
+    final seen = <String>{};
+    final result = <String>[];
+    for (final block in blocks) {
+      final trimmed = block.subjectName.trim();
+      final key = normalizeSubjectKey(trimmed);
+      if (key.isEmpty || !seen.add(key)) continue;
+      result.add(trimmed);
+    }
+    return List<String>.unmodifiable(result);
+  }
 
   /// 개별 교시 이미지가 있으면 개별 이미지를 우선 반환하고, 없으면 과목 공통 이미지를 반환한다.
   TimetableCoverImage? resolveImageForBlock(WeeklyTimetableBlock block) {
@@ -443,7 +631,7 @@ class WeeklyTimetablePage {
   }
 }
 
-/// 전체 주간 시간표 저장소 (고등 1~3학년 + 대학 1~4학년 × 학기·여름방학·2학기·겨울방학).
+/// 전체 주간 시간표 저장소 (고등 1~3 / 대학 1~4 / 수험·공시생 × 4시즌).
 class WeeklyTimetableStore {
   const WeeklyTimetableStore({
     this.activeLevel = TimetableSchoolLevel.highSchool,
@@ -452,27 +640,43 @@ class WeeklyTimetableStore {
     this.pages = const <String, WeeklyTimetablePage>{},
   }) : activeYear = activeLevel == TimetableSchoolLevel.highSchool
             ? (activeYear < 1 ? 1 : (activeYear > 3 ? 3 : activeYear))
-            : (activeYear < 1 ? 1 : (activeYear > 4 ? 4 : activeYear));
+            : activeLevel == TimetableSchoolLevel.university
+                ? (activeYear < 1 ? 1 : (activeYear > 4 ? 4 : activeYear))
+                : 1;
 
   final TimetableSchoolLevel activeLevel;
   final int activeYear;
   final TimetableTerm activeTerm;
   final Map<String, WeeklyTimetablePage> pages;
 
+  static int _maxYearFor(TimetableSchoolLevel level) {
+    switch (level) {
+      case TimetableSchoolLevel.highSchool:
+        return 3;
+      case TimetableSchoolLevel.university:
+        return 4;
+      case TimetableSchoolLevel.examinee:
+        return 1;
+    }
+  }
+
   static String keyFor(
     TimetableSchoolLevel level,
     int year,
     TimetableTerm term,
   ) {
-    final maxYear = level == TimetableSchoolLevel.highSchool ? 3 : 4;
-    final safeYear = year.clamp(1, maxYear);
+    final safeYear = year.clamp(1, _maxYearFor(level));
     return '${level.name}_y${safeYear}_${term.name}';
   }
 
   String get activeKey => keyFor(activeLevel, activeYear, activeTerm);
 
   WeeklyTimetablePage get activePage =>
-      pages[activeKey] ?? WeeklyTimetablePage(pageKey: activeKey);
+      pages[activeKey] ??
+      WeeklyTimetablePage(
+        pageKey: activeKey,
+        settings: TimetableBellSettings.defaultFor(activeLevel, activeTerm),
+      );
 
   WeeklyTimetableStore selectScope({
     TimetableSchoolLevel? level,
@@ -480,8 +684,7 @@ class WeeklyTimetableStore {
     TimetableTerm? term,
   }) {
     final nextLevel = level ?? activeLevel;
-    final maxYear = nextLevel == TimetableSchoolLevel.highSchool ? 3 : 4;
-    final nextYear = (year ?? activeYear).clamp(1, maxYear);
+    final nextYear = (year ?? activeYear).clamp(1, _maxYearFor(nextLevel));
     final nextTerm = term ?? activeTerm;
     return WeeklyTimetableStore(
       activeLevel: nextLevel,
@@ -511,18 +714,28 @@ class WeeklyTimetableStore {
   }
 
   WeeklyTimetableStore upsertBlock(WeeklyTimetableBlock block) {
+    return upsertBlocks(<WeeklyTimetableBlock>[block]);
+  }
+
+  WeeklyTimetableStore upsertBlocks(List<WeeklyTimetableBlock> newBlocks) {
+    if (newBlocks.isEmpty) return this;
     final current = activePage;
-    final exists = current.blocks.any((b) => b.id == block.id);
-    final nextBlocks = exists
-        ? current.blocks.map((b) => b.id == block.id ? block : b).toList()
-        : <WeeklyTimetableBlock>[...current.blocks, block];
-    nextBlocks.sort((a, b) {
-      final dayCmp = a.dayOfWeek.compareTo(b.dayOfWeek);
-      if (dayCmp != 0) return dayCmp;
-      return a.startMinute.compareTo(b.startMinute);
-    });
+    final byId = <String, WeeklyTimetableBlock>{
+      for (final b in current.blocks) b.id: b,
+    };
+    for (final block in newBlocks) {
+      byId[block.id] = block;
+    }
+    final nextBlocks = byId.values.toList()
+      ..sort((a, b) {
+        final dayCmp = a.dayOfWeek.compareTo(b.dayOfWeek);
+        if (dayCmp != 0) return dayCmp;
+        return a.startMinute.compareTo(b.startMinute);
+      });
     return _replaceActivePage(
-      current.copyWith(blocks: List<WeeklyTimetableBlock>.unmodifiable(nextBlocks)),
+      current.copyWith(
+        blocks: List<WeeklyTimetableBlock>.unmodifiable(nextBlocks),
+      ),
     );
   }
 
@@ -574,9 +787,7 @@ class WeeklyTimetableStore {
     final current = activePage;
     final nextBlocks = current.blocks
         .map(
-          (b) => b.id == blockId
-              ? b.copyWith(customImageOverride: image)
-              : b,
+          (b) => b.id == blockId ? b.copyWith(customImageOverride: image) : b,
         )
         .toList(growable: false);
     return _replaceActivePage(current.copyWith(blocks: nextBlocks));
@@ -594,6 +805,29 @@ class WeeklyTimetableStore {
     return _replaceActivePage(current.copyWith(blocks: nextBlocks));
   }
 
+  /// 다른 학기/방학/수험 단계의 시간표(수업·설정·제목·과목 공통 사진)를 현재 페이지로 복사한다.
+  WeeklyTimetableStore copyPageFrom(
+    String sourceKey, {
+    required String Function() idGenerator,
+  }) {
+    final source = pages[sourceKey];
+    if (source == null || sourceKey == activeKey) return this;
+
+    final clonedBlocks = source.blocks
+        .map((b) => b.copyWith(id: idGenerator()))
+        .toList(growable: false);
+    final clonedPage = WeeklyTimetablePage(
+      pageKey: activeKey,
+      title: source.title,
+      settings: source.settings.copyWith(),
+      subjectImages: Map<String, TimetableCoverImage>.unmodifiable(
+        Map<String, TimetableCoverImage>.from(source.subjectImages),
+      ),
+      blocks: List<WeeklyTimetableBlock>.unmodifiable(clonedBlocks),
+    );
+    return _replaceActivePage(clonedPage);
+  }
+
   Map<String, dynamic> toJson() {
     final encodedPages = <String, dynamic>{};
     pages.forEach((key, page) {
@@ -609,9 +843,10 @@ class WeeklyTimetableStore {
 
   factory WeeklyTimetableStore.fromJson(Map<String, dynamic> json) {
     final rawLevel = json['activeLevel'] as String?;
-    final level = rawLevel == TimetableSchoolLevel.university.name
-        ? TimetableSchoolLevel.university
-        : TimetableSchoolLevel.highSchool;
+    final level = TimetableSchoolLevel.values.firstWhere(
+      (l) => l.name == rawLevel,
+      orElse: () => TimetableSchoolLevel.highSchool,
+    );
     final rawYear = (json['activeYear'] as num?)?.toInt() ?? 1;
     final rawTerm = json['activeTerm'] as String?;
     final term = TimetableTerm.values.firstWhere(

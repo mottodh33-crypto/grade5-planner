@@ -1,17 +1,20 @@
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../models/weekly_timetable.dart';
+import '../../../services/timetable_exporter.dart';
 import '../../../services/timetable_image_picker.dart';
 import '../../../theme/app_colors.dart';
 import '../../../theme/app_text_styles.dart';
 import '../../../theme/app_tokens.dart';
 import '../../../widgets/flat_card.dart';
 
-/// 5번째 서브탭: 고등(1~3학년)/대학(1~4학년) 학기·여름·겨울방학 주간 시간표 + 커스텀 교시·시간·과목/개별 사진 연동.
+/// 5번째 서브탭: 고등(1~3)/대학(1~4)/수험·공시생 주간 시간표 + 도장 찍기 · 일괄 사진 꾸미기 · 시즌 복사 · PNG 저장.
 class WeeklyTimetableTab extends StatefulWidget {
   const WeeklyTimetableTab({
     super.key,
@@ -31,12 +34,32 @@ class WeeklyTimetableTab extends StatefulWidget {
 class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
   static int _blockSeq = 0;
 
+  final GlobalKey _boundaryKey = GlobalKey();
+  String? _activeStampSubject;
+  bool _isExporting = false;
+
   TimetableImagePicker get _picker =>
       widget.imagePicker ?? GalleryTimetableImagePicker();
 
   String _nextBlockId() {
     _blockSeq++;
     return 'tt_${DateTime.now().microsecondsSinceEpoch}_$_blockSeq';
+  }
+
+  @override
+  void didUpdateWidget(covariant WeeklyTimetableTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_activeStampSubject != null &&
+        widget.store.activeKey != oldWidget.store.activeKey) {
+      final hasInNewPage = widget.store.activePage.distinctSubjectNames.any(
+        (n) =>
+            WeeklyTimetablePage.normalizeSubjectKey(n) ==
+            WeeklyTimetablePage.normalizeSubjectKey(_activeStampSubject!),
+      );
+      if (!hasInNewPage) {
+        _activeStampSubject = null;
+      }
+    }
   }
 
   void _shiftStartHour(int delta) {
@@ -60,6 +83,264 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
       widget.store.updateActiveSettings(
         settings.copyWith(endHour: nextEnd),
       ),
+    );
+  }
+
+  void _stampAtEmptySlot(int dayOfWeek, int startMinute) {
+    final stampName = _activeStampSubject;
+    if (stampName == null || stampName.trim().isEmpty) return;
+
+    HapticFeedback.lightImpact();
+    final page = widget.store.activePage;
+    final periods = page.settings.generatePeriods(maxPeriods: 12);
+
+    var blockStart = startMinute;
+    var blockEnd = (startMinute + page.settings.classDurationMinutes)
+        .clamp(startMinute + 10, 24 * 60);
+    int? matchedPeriod;
+    for (final slot in periods) {
+      if (slot.startMinute >= startMinute &&
+          slot.startMinute < startMinute + 60) {
+        blockStart = slot.startMinute;
+        blockEnd = slot.endMinute;
+        matchedPeriod = slot.periodNumber;
+        break;
+      }
+    }
+
+    var matchedColor = page.blocks.length % AppSubjectColors.palette.length;
+    for (final b in page.blocks) {
+      if (WeeklyTimetablePage.normalizeSubjectKey(b.subjectName) ==
+          WeeklyTimetablePage.normalizeSubjectKey(stampName)) {
+        matchedColor = b.colorIndex;
+        break;
+      }
+    }
+
+    final created = WeeklyTimetableBlock(
+      id: _nextBlockId(),
+      dayOfWeek: dayOfWeek,
+      startMinute: blockStart,
+      endMinute: blockEnd,
+      periodNumber: matchedPeriod,
+      subjectName: stampName.trim(),
+      colorIndex: matchedColor,
+    );
+    widget.onChanged(widget.store.upsertBlock(created));
+  }
+
+  Future<void> _editTitle() async {
+    HapticFeedback.lightImpact();
+    final page = widget.store.activePage;
+    final savedTitle = await showDialog<String>(
+      context: context,
+      builder: (context) => _TitleEditorDialog(initialTitle: page.title),
+    );
+    if (savedTitle != null && mounted) {
+      widget.onChanged(widget.store.updateActiveTitle(savedTitle));
+    }
+  }
+
+  Future<void> _openBatchPhotoSheet() async {
+    HapticFeedback.lightImpact();
+    if (widget.store.activePage.distinctSubjectNames.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('먼저 시간표에 수업을 1개 이상 추가해 주세요.')),
+      );
+      return;
+    }
+
+    var liveStore = widget.store;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => _BatchSubjectPhotoSheet(
+        initialStore: liveStore,
+        imagePicker: _picker,
+        onStoreChanged: (updated) {
+          liveStore = updated;
+          widget.onChanged(updated);
+        },
+      ),
+    );
+  }
+
+  Future<void> _openCopySeasonSheet() async {
+    HapticFeedback.lightImpact();
+    final candidates = widget.store.pages.values
+        .where(
+          (p) =>
+              p.pageKey != widget.store.activeKey && p.blocks.isNotEmpty,
+        )
+        .toList(growable: false);
+
+    if (candidates.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('복사할 다른 학기/방학 시간표가 아직 없어요.')),
+      );
+      return;
+    }
+
+    final selectedSourceKey = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) {
+        final palette = AppPalette.of(context);
+        return SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(AppSpacing.cardPadding),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text('다른 시즌에서 시간표 복사', style: AppTextStyles.title(context)),
+                const SizedBox(height: 6),
+                Text(
+                  '수업 배치, 교시 설정, 과목 공통 사진까지 한 번에 복사합니다.',
+                  style: AppTextStyles.caption(context),
+                ),
+                const SizedBox(height: AppSpacing.sectionGap),
+                for (var i = 0; i < candidates.length; i++) ...<Widget>[
+                  if (i > 0) const SizedBox(height: 8),
+                  Material(
+                    color: palette.background,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadius.control),
+                      side: BorderSide(color: palette.border, width: 1),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      key: Key('tt_copy_source_${candidates[i].pageKey}'),
+                      onTap: () =>
+                          Navigator.of(context).pop(candidates[i].pageKey),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: Text(
+                                describeScopeKey(candidates[i].pageKey),
+                                style: AppTextStyles.bodySemiBold(context),
+                              ),
+                            ),
+                            Text(
+                              '${candidates[i].blocks.length}개 수업',
+                              style: AppTextStyles.caption(context),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.sectionGap),
+                OutlinedButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('닫기'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (selectedSourceKey != null && mounted) {
+      widget.onChanged(
+        widget.store.copyPageFrom(
+          selectedSourceKey,
+          idGenerator: _nextBlockId,
+        ),
+      );
+    }
+  }
+
+  Future<void> _exportTimetableImage() async {
+    HapticFeedback.lightImpact();
+    setState(() => _isExporting = true);
+    await WidgetsBinding.instance.endOfFrame;
+
+    Uint8List? pngBytes;
+    bool downloaded = false;
+    try {
+      final renderObject = _boundaryKey.currentContext?.findRenderObject();
+      if (renderObject is RenderRepaintBoundary) {
+        final image = await renderObject.toImage(pixelRatio: 2.0);
+        final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+        image.dispose();
+        if (byteData != null) {
+          pngBytes = byteData.buffer.asUint8List();
+          downloaded = await downloadTimetablePng(
+            pngBytes,
+            'modu_timetable.png',
+          );
+        }
+      }
+    } catch (_) {
+      pngBytes = null;
+    } finally {
+      if (mounted) {
+        setState(() => _isExporting = false);
+      }
+    }
+
+    if (!mounted || pngBytes == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('이미지 생성 중 잠시 문제가 발생했어요.')),
+        );
+      }
+      return;
+    }
+
+    final capturedBytes = pngBytes;
+    await showDialog<void>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          key: const Key('tt_export_preview_dialog'),
+          title: Text('시간표 이미지 저장', style: AppTextStyles.title(context)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                downloaded
+                    ? 'PNG 파일(modu_timetable.png) 다운로드를 시작했어요! 아래 이미지를 길게 눌러 저장할 수도 있어요.'
+                    : '시간표 이미지를 생성했어요! 화면을 캡처하거나 공유용으로 바로 활용하세요.',
+                style: AppTextStyles.caption(context),
+              ),
+              const SizedBox(height: 12),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 280),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  child: Image.memory(
+                    capturedBytes,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('확인'),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -102,20 +383,18 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
     if (result == null || !mounted) return;
 
     if (result.deleted) {
-      widget.onChanged(widget.store.deleteBlock(result.block.id));
+      widget.onChanged(widget.store.deleteBlock(result.blocks.first.id));
       return;
     }
 
-    var nextStore = widget.store.upsertBlock(result.block);
-    if (result.updateSharedImage) {
+    var nextStore = widget.store.upsertBlocks(result.blocks);
+    if (result.updateSharedImage && result.blocks.isNotEmpty) {
       final shared = result.sharedImage;
+      final subjectName = result.blocks.first.subjectName;
       if (shared != null && shared.hasImage) {
-        nextStore = nextStore.setSubjectSharedImage(
-          result.block.subjectName,
-          shared,
-        );
+        nextStore = nextStore.setSubjectSharedImage(subjectName, shared);
       } else {
-        nextStore = nextStore.clearSubjectSharedImage(result.block.subjectName);
+        nextStore = nextStore.clearSubjectSharedImage(subjectName);
       }
     }
     widget.onChanged(nextStore);
@@ -128,6 +407,8 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
     final page = store.activePage;
     final settings = page.settings;
     final years = store.activeLevel.years;
+    final scopeTitle = describeScopeKey(store.activeKey);
+    final subjectNames = page.distinctSubjectNames;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -156,7 +437,7 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
                       },
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   Expanded(
                     child: _ScopePillButton(
                       key: const Key('tt_level_university'),
@@ -174,29 +455,49 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
                       },
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: <Widget>[
-                  for (var i = 0; i < years.length; i++) ...<Widget>[
-                    if (i > 0) const SizedBox(width: 6),
-                    Expanded(
-                      child: _ScopePillButton(
-                        key: Key('tt_year_${years[i]}'),
-                        label: '${years[i]}학년',
-                        selected: store.activeYear == years[i],
-                        onTap: () {
-                          HapticFeedback.lightImpact();
-                          widget.onChanged(
-                            store.selectScope(year: years[i]),
-                          );
-                        },
-                      ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _ScopePillButton(
+                      key: const Key('tt_level_examinee'),
+                      label: '수험·공시생',
+                      selected:
+                          store.activeLevel == TimetableSchoolLevel.examinee,
+                      primaryStyle: true,
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        widget.onChanged(
+                          store.selectScope(
+                            level: TimetableSchoolLevel.examinee,
+                          ),
+                        );
+                      },
                     ),
-                  ],
+                  ),
                 ],
               ),
+              if (store.activeLevel.hasMultipleYears) ...<Widget>[
+                const SizedBox(height: 8),
+                Row(
+                  children: <Widget>[
+                    for (var i = 0; i < years.length; i++) ...<Widget>[
+                      if (i > 0) const SizedBox(width: 6),
+                      Expanded(
+                        child: _ScopePillButton(
+                          key: Key('tt_year_${years[i]}'),
+                          label: '${years[i]}학년',
+                          selected: store.activeYear == years[i],
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            widget.onChanged(
+                              store.selectScope(year: years[i]),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
               const SizedBox(height: 8),
               Row(
                 children: <Widget>[
@@ -207,7 +508,10 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
                     Expanded(
                       child: _ScopePillButton(
                         key: Key('tt_term_${TimetableTerm.values[i].name}'),
-                        label: TimetableTerm.values[i].label,
+                        label: termLabelFor(
+                          store.activeLevel,
+                          TimetableTerm.values[i],
+                        ),
                         selected:
                             store.activeTerm == TimetableTerm.values[i],
                         onTap: () {
@@ -234,7 +538,7 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
                 children: <Widget>[
                   Expanded(
                     child: Text(
-                      '${store.activeLevel.label} ${store.activeYear}학년 · ${store.activeTerm.label}',
+                      scopeTitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.bodySemiBold(context),
@@ -305,26 +609,245 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
                   ),
                 ],
               ),
+              const SizedBox(height: 8),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: _CompactActionPill(
+                      key: const Key('tt_batch_photo_button'),
+                      icon: Icons.photo_library_outlined,
+                      label: '사진 꾸미기',
+                      onTap: _openBatchPhotoSheet,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _CompactActionPill(
+                      key: const Key('tt_copy_season_button'),
+                      icon: Icons.content_copy_outlined,
+                      label: '시즌 복사',
+                      onTap: _openCopySeasonSheet,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _CompactActionPill(
+                      key: const Key('tt_export_image_button'),
+                      icon: Icons.download_outlined,
+                      label: '이미지 저장',
+                      onTap: _exportTimetableImage,
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
-        const SizedBox(height: AppSpacing.elementGap),
-        FlatCard(
-          key: const Key('weekly_timetable_grid'),
-          padding: EdgeInsets.zero,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadius.card),
-            child: _WeeklyTimetableGrid(
-              page: page,
-              onTapEmptySlot: (day, startMinute) => _openBlockEditor(
-                initialDay: day,
-                initialStartMinute: startMinute,
+        if (subjectNames.isNotEmpty) ...<Widget>[
+          const SizedBox(height: AppSpacing.elementGap),
+          Container(
+            key: const Key('tt_stamp_bar'),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(AppRadius.control),
+              border: Border.all(
+                color: _activeStampSubject != null
+                    ? palette.primary
+                    : palette.border,
+                width: 1,
               ),
-              onTapBlock: (block) => _openBlockEditor(existing: block),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  _activeStampSubject != null
+                      ? '도장 모드: "$_activeStampSubject" — 아래 빈 칸을 톡 누르면 즉시 추가돼요'
+                      : '과목 도장 찍기 (선택 후 빈 칸 터치로 1초 배치)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.caption(context).copyWith(
+                    fontSize: 11,
+                    fontWeight: _activeStampSubject != null
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                    color: _activeStampSubject != null
+                        ? palette.primary
+                        : palette.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: <Widget>[
+                      _MiniChoiceChip(
+                        key: const Key('tt_stamp_off'),
+                        label: '도장 끄기',
+                        selected: _activeStampSubject == null,
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          setState(() => _activeStampSubject = null);
+                        },
+                      ),
+                      for (final name in subjectNames) ...<Widget>[
+                        const SizedBox(width: 6),
+                        _MiniChoiceChip(
+                          key: Key('tt_stamp_subject_$name'),
+                          label: name,
+                          selected: _activeStampSubject != null &&
+                              WeeklyTimetablePage.normalizeSubjectKey(
+                                    _activeStampSubject!,
+                                  ) ==
+                                  WeeklyTimetablePage.normalizeSubjectKey(name),
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            setState(() => _activeStampSubject = name);
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: AppSpacing.elementGap),
+        RepaintBoundary(
+          key: _boundaryKey,
+          child: FlatCard(
+            key: const Key('weekly_timetable_grid'),
+            padding: EdgeInsets.zero,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadius.card),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.surfaceElevated,
+                      border: Border(
+                        bottom: BorderSide(color: palette.border, width: 1),
+                      ),
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            page.title.trim().isNotEmpty
+                                ? page.title.trim()
+                                : '$scopeTitle 시간표',
+                            key: const Key('tt_custom_title_text'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.bodySemiBold(context),
+                          ),
+                        ),
+                        if (!_isExporting) ...<Widget>[
+                          const SizedBox(width: 6),
+                          Material(
+                            color: palette.surface,
+                            borderRadius: BorderRadius.circular(6),
+                            child: InkWell(
+                              key: const Key('tt_edit_title_button'),
+                              onTap: _editTitle,
+                              borderRadius: BorderRadius.circular(6),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                child: Text(
+                                  '제목 편집',
+                                  style: AppTextStyles.caption(context)
+                                      .copyWith(fontSize: 10.5),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  _WeeklyTimetableGrid(
+                    page: page,
+                    onTapEmptySlot: (day, startMinute) {
+                      if (_activeStampSubject != null) {
+                        _stampAtEmptySlot(day, startMinute);
+                      } else {
+                        _openBlockEditor(
+                          initialDay: day,
+                          initialStartMinute: startMinute,
+                        );
+                      }
+                    },
+                    onTapBlock: (block) => _openBlockEditor(existing: block),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _CompactActionPill extends StatelessWidget {
+  const _CompactActionPill({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Material(
+      color: palette.background,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: palette.border, width: 1),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              Icon(icon, size: 14, color: palette.primary),
+              const SizedBox(width: 4),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: AppTextStyles.caption(context).copyWith(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -609,6 +1132,7 @@ class _WeeklyTimetableGrid extends StatelessWidget {
                                   h < settings.endHour;
                                   h++)
                                 GestureDetector(
+                                  key: Key('tt_empty_cell_${d}_$h'),
                                   behavior: HitTestBehavior.opaque,
                                   onTap: () => onTapEmptySlot(d, h * 60),
                                   child: Container(
@@ -866,7 +1390,6 @@ class _Base64CoverImage extends StatelessWidget {
   }
 }
 
-/// 앱 내 기본 캐릭터/분위기 일러스트 프리셋 메타데이터 & 렌더링.
 class _PresetStyle {
   const _PresetStyle({
     required this.id,
@@ -981,6 +1504,8 @@ class _BellSettingsSheet extends StatefulWidget {
 }
 
 class _BellSettingsSheetState extends State<_BellSettingsSheet> {
+  late int _startHour;
+  late int _endHour;
   late int _firstStartMinute;
   late TextEditingController _classController;
   late TextEditingController _breakController;
@@ -988,21 +1513,30 @@ class _BellSettingsSheetState extends State<_BellSettingsSheet> {
   late bool _hasLunchBreak;
   late int _lunchAfterPeriod;
   late bool _showWeekend;
+  String? _selectedPresetId;
 
   @override
   void initState() {
     super.initState();
-    final i = widget.initial;
+    _applySettings(widget.initial, isInit: true);
+  }
+
+  void _applySettings(TimetableBellSettings i, {bool isInit = false}) {
+    _startHour = i.startHour;
+    _endHour = i.endHour;
     _firstStartMinute = i.firstPeriodStartMinute;
-    _classController = TextEditingController(
-      text: i.classDurationMinutes.toString(),
-    );
-    _breakController = TextEditingController(
-      text: i.breakDurationMinutes.toString(),
-    );
-    _lunchDurationController = TextEditingController(
-      text: i.lunchDurationMinutes.toString(),
-    );
+    if (isInit) {
+      _classController =
+          TextEditingController(text: i.classDurationMinutes.toString());
+      _breakController =
+          TextEditingController(text: i.breakDurationMinutes.toString());
+      _lunchDurationController =
+          TextEditingController(text: i.lunchDurationMinutes.toString());
+    } else {
+      _classController.text = i.classDurationMinutes.toString();
+      _breakController.text = i.breakDurationMinutes.toString();
+      _lunchDurationController.text = i.lunchDurationMinutes.toString();
+    }
     _hasLunchBreak = i.hasLunchBreak;
     _lunchAfterPeriod = i.lunchAfterPeriod;
     _showWeekend = i.showWeekend;
@@ -1027,6 +1561,8 @@ class _BellSettingsSheetState extends State<_BellSettingsSheet> {
         int.tryParse(_lunchDurationController.text.trim()) ??
             widget.initial.lunchDurationMinutes;
     return widget.initial.copyWith(
+      startHour: _startHour,
+      endHour: _endHour,
       firstPeriodStartMinute: _firstStartMinute,
       classDurationMinutes: classMin.clamp(10, 180),
       breakDurationMinutes: breakMin.clamp(0, 60),
@@ -1058,6 +1594,31 @@ class _BellSettingsSheetState extends State<_BellSettingsSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text('교시 · 쉬는시간 · 점심 설정', style: AppTextStyles.title(context)),
+                const SizedBox(height: AppSpacing.elementGap),
+                Text(
+                  '빠른 교시 프리셋 (1탭 자동 세팅)',
+                  style: AppTextStyles.bodySemiBold(context),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: <Widget>[
+                    for (final preset in allTimetableBellPresets)
+                      _MiniChoiceChip(
+                        key: Key('tt_bell_preset_${preset.id}'),
+                        label: preset.label,
+                        selected: _selectedPresetId == preset.id,
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          setState(() {
+                            _selectedPresetId = preset.id;
+                            _applySettings(preset.settings);
+                          });
+                        },
+                      ),
+                  ],
+                ),
                 const SizedBox(height: AppSpacing.sectionGap),
                 Row(
                   children: <Widget>[
@@ -1248,15 +1809,211 @@ class _BellSettingsSheetState extends State<_BellSettingsSheet> {
   }
 }
 
+class _BatchSubjectPhotoSheet extends StatefulWidget {
+  const _BatchSubjectPhotoSheet({
+    required this.initialStore,
+    required this.imagePicker,
+    required this.onStoreChanged,
+  });
+
+  final WeeklyTimetableStore initialStore;
+  final TimetableImagePicker imagePicker;
+  final ValueChanged<WeeklyTimetableStore> onStoreChanged;
+
+  @override
+  State<_BatchSubjectPhotoSheet> createState() =>
+      _BatchSubjectPhotoSheetState();
+}
+
+class _BatchSubjectPhotoSheetState extends State<_BatchSubjectPhotoSheet> {
+  late WeeklyTimetableStore _store;
+
+  @override
+  void initState() {
+    super.initState();
+    _store = widget.initialStore;
+  }
+
+  void _commit(WeeklyTimetableStore next) {
+    setState(() => _store = next);
+    widget.onStoreChanged(next);
+  }
+
+  Future<void> _pickForSubject(String subjectName) async {
+    final b64 = await widget.imagePicker.pickImageBase64();
+    if (b64 == null || b64.isEmpty || !mounted) return;
+    _commit(
+      _store.setSubjectSharedImage(
+        subjectName,
+        TimetableCoverImage(base64Data: b64),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final page = _store.activePage;
+    final subjects = page.distinctSubjectNames;
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.88;
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(AppSpacing.cardPadding),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text('과목별 사진 한 번에 꾸미기', style: AppTextStyles.title(context)),
+              const SizedBox(height: 6),
+              Text(
+                '과목별로 1번만 사진·캐릭터를 고르면 같은 과목의 모든 시간표 칸에 자동 반영됩니다.',
+                style: AppTextStyles.caption(context),
+              ),
+              const SizedBox(height: AppSpacing.sectionGap),
+              for (var i = 0; i < subjects.length; i++) ...<Widget>[
+                if (i > 0) const SizedBox(height: 10),
+                Builder(
+                  builder: (context) {
+                    final name = subjects[i];
+                    final key = WeeklyTimetablePage.normalizeSubjectKey(name);
+                    final img = page.subjectImages[key];
+                    final count = page.blocks
+                        .where(
+                          (b) =>
+                              WeeklyTimetablePage.normalizeSubjectKey(
+                                b.subjectName,
+                              ) ==
+                              key,
+                        )
+                        .length;
+                    return Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: palette.background,
+                        borderRadius: BorderRadius.circular(AppRadius.control),
+                        border: Border.all(color: palette.border, width: 1),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Row(
+                            children: <Widget>[
+                              Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  color: palette.surfaceElevated,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: palette.border,
+                                    width: 1,
+                                  ),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: img?.base64Data != null
+                                    ? _Base64CoverImage(
+                                        base64Data: img!.base64Data!,
+                                        fallbackColor: palette.primary,
+                                      )
+                                    : img?.presetId != null
+                                        ? _TimetablePresetArt(
+                                            presetId: img!.presetId!,
+                                          )
+                                        : Icon(
+                                            Icons.image_outlined,
+                                            size: 18,
+                                            color: palette.textMuted,
+                                          ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    Text(
+                                      name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTextStyles.bodySemiBold(context),
+                                    ),
+                                    Text(
+                                      '주 $count칸 연동 중',
+                                      style: AppTextStyles.caption(context)
+                                          .copyWith(fontSize: 11),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              OutlinedButton(
+                                key: Key('tt_batch_pick_$name'),
+                                onPressed: () => _pickForSubject(name),
+                                child: const Text('사진 선택'),
+                              ),
+                              if (img != null && img.hasImage) ...<Widget>[
+                                const SizedBox(width: 4),
+                                TextButton(
+                                  key: Key('tt_batch_clear_$name'),
+                                  onPressed: () => _commit(
+                                    _store.clearSubjectSharedImage(name),
+                                  ),
+                                  child: const Text('초기화'),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: <Widget>[
+                              for (final preset in _kTimetablePresets)
+                                _MiniChoiceChip(
+                                  key: Key(
+                                    'tt_batch_preset_${name}_${preset.id}',
+                                  ),
+                                  label: preset.label,
+                                  selected: img?.presetId == preset.id,
+                                  onTap: () => _commit(
+                                    _store.setSubjectSharedImage(
+                                      name,
+                                      TimetableCoverImage(presetId: preset.id),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ],
+              const SizedBox(height: AppSpacing.sectionGap),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('완료'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _BlockEditorResult {
   const _BlockEditorResult({
-    required this.block,
+    required this.blocks,
     this.deleted = false,
     this.updateSharedImage = false,
     this.sharedImage,
   });
 
-  final WeeklyTimetableBlock block;
+  final List<WeeklyTimetableBlock> blocks;
   final bool deleted;
   final bool updateSharedImage;
   final TimetableCoverImage? sharedImage;
@@ -1298,7 +2055,8 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
   late final TextEditingController _subjectController;
   late final TextEditingController _locationController;
 
-  late int _dayOfWeek;
+  late Set<int> _selectedDays;
+  bool _multiDayMode = false;
   late bool _usePeriodMode;
   late int _selectedPeriod;
   late int _periodSpan;
@@ -1316,7 +2074,7 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
     final e = widget.existing;
     _subjectController = TextEditingController(text: e?.subjectName ?? '');
     _locationController = TextEditingController(text: e?.location ?? '');
-    _dayOfWeek = e?.dayOfWeek ?? widget.initialDay;
+    _selectedDays = <int>{e?.dayOfWeek ?? widget.initialDay};
     _colorIndex = e?.colorIndex ??
         (widget.page.blocks.length % AppSubjectColors.palette.length);
     _overrideImageDraft = e?.customImageOverride;
@@ -1381,6 +2139,22 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
     });
   }
 
+  void _toggleDay(int day) {
+    setState(() {
+      if (widget.existing != null || !_multiDayMode) {
+        _selectedDays = <int>{day};
+        return;
+      }
+      if (_selectedDays.contains(day)) {
+        if (_selectedDays.length > 1) {
+          _selectedDays.remove(day);
+        }
+      } else {
+        _selectedDays.add(day);
+      }
+    });
+  }
+
   void _submit() {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     HapticFeedback.lightImpact();
@@ -1392,7 +2166,8 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
 
     if (_usePeriodMode && periods.isNotEmpty) {
       final startIdx = (_selectedPeriod - 1).clamp(0, periods.length - 1);
-      final endIdx = (startIdx + _periodSpan - 1).clamp(startIdx, periods.length - 1);
+      final endIdx =
+          (startIdx + _periodSpan - 1).clamp(startIdx, periods.length - 1);
       startMin = periods[startIdx].startMinute;
       endMin = periods[endIdx].endMinute;
       periodNum = periods[startIdx].periodNumber;
@@ -1401,24 +2176,30 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
       endMin = (startMin + 50).clamp(startMin + 10, 24 * 60);
     }
 
-    final block = WeeklyTimetableBlock(
-      id: widget.existing?.id ?? widget.idGenerator(),
-      dayOfWeek: _dayOfWeek,
-      startMinute: startMin,
-      endMinute: endMin,
-      periodNumber: periodNum,
-      subjectName: _subjectController.text.trim(),
-      location: _locationController.text.trim(),
-      colorIndex: _colorIndex,
-      customImageOverride:
-          (_overrideImageDraft != null && _overrideImageDraft!.hasImage)
-              ? _overrideImageDraft
-              : null,
-    );
+    final sortedDays = _selectedDays.toList()..sort();
+    final createdBlocks = <WeeklyTimetableBlock>[
+      for (var i = 0; i < sortedDays.length; i++)
+        WeeklyTimetableBlock(
+          id: (i == 0 && widget.existing != null)
+              ? widget.existing!.id
+              : widget.idGenerator(),
+          dayOfWeek: sortedDays[i],
+          startMinute: startMin,
+          endMinute: endMin,
+          periodNumber: periodNum,
+          subjectName: _subjectController.text.trim(),
+          location: _locationController.text.trim(),
+          colorIndex: _colorIndex,
+          customImageOverride:
+              (_overrideImageDraft != null && _overrideImageDraft!.hasImage)
+                  ? _overrideImageDraft
+                  : null,
+        ),
+    ];
 
     Navigator.of(context).pop(
       _BlockEditorResult(
-        block: block,
+        blocks: createdBlocks,
         updateSharedImage: _sharedImageDirty,
         sharedImage: _sharedImageDraft,
       ),
@@ -1432,6 +2213,7 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
     final maxHeight = MediaQuery.sizeOf(context).height * 0.92;
     final periods = widget.page.settings.generatePeriods(maxPeriods: 10);
     final maxDays = widget.page.settings.showWeekend ? 7 : 5;
+    final existingSubjects = widget.page.distinctSubjectNames;
     final subjectTitle = _subjectController.text.trim().isEmpty
         ? '이 과목'
         : _subjectController.text.trim();
@@ -1464,7 +2246,7 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
                             HapticFeedback.lightImpact();
                             Navigator.of(context).pop(
                               _BlockEditorResult(
-                                block: widget.existing!,
+                                blocks: <WeeklyTimetableBlock>[widget.existing!],
                                 deleted: true,
                               ),
                             );
@@ -1484,6 +2266,29 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
                     validator: (v) =>
                         (v == null || v.trim().isEmpty) ? '과목명을 입력해 주세요' : null,
                   ),
+                  if (existingSubjects.isNotEmpty) ...<Widget>[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: <Widget>[
+                        for (final name in existingSubjects)
+                          _MiniChoiceChip(
+                            key: Key('tt_suggest_subject_$name'),
+                            label: name,
+                            selected:
+                                WeeklyTimetablePage.normalizeSubjectKey(name) ==
+                                    WeeklyTimetablePage.normalizeSubjectKey(
+                                      _subjectController.text,
+                                    ),
+                            onTap: () {
+                              _subjectController.text = name;
+                              setState(_syncSharedDraftFromSubjectName);
+                            },
+                          ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: AppSpacing.elementGap),
                   TextFormField(
                     key: const Key('tt_block_location_field'),
@@ -1494,7 +2299,27 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.sectionGap),
-                  Text('요일', style: AppTextStyles.bodySemiBold(context)),
+                  Row(
+                    children: <Widget>[
+                      Text('요일', style: AppTextStyles.bodySemiBold(context)),
+                      const Spacer(),
+                      if (widget.existing == null)
+                        _MiniChoiceChip(
+                          key: const Key('tt_multi_day_toggle'),
+                          label: _multiDayMode ? '복수 요일 ON' : '복수 요일 선택',
+                          selected: _multiDayMode,
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            setState(() {
+                              _multiDayMode = !_multiDayMode;
+                              if (!_multiDayMode && _selectedDays.length > 1) {
+                                _selectedDays = <int>{_selectedDays.first};
+                              }
+                            });
+                          },
+                        ),
+                    ],
+                  ),
                   const SizedBox(height: 6),
                   Row(
                     children: <Widget>[
@@ -1504,8 +2329,8 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
                           child: _MiniChoiceChip(
                             key: Key('tt_block_day_$d'),
                             label: _dayLabels[d - 1],
-                            selected: _dayOfWeek == d,
-                            onTap: () => setState(() => _dayOfWeek = d),
+                            selected: _selectedDays.contains(d),
+                            onTap: () => _toggleDay(d),
                           ),
                         ),
                       ],
@@ -1574,7 +2399,8 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
                             minute: _customStartMinute,
                             onChanged: (next) {
                               setState(() {
-                                _customStartMinute = next.clamp(0, 23 * 60 + 30);
+                                _customStartMinute =
+                                    next.clamp(0, 23 * 60 + 30);
                                 if (_customEndMinute <= _customStartMinute) {
                                   _customEndMinute =
                                       (_customStartMinute + 50).clamp(0, 24 * 60);
@@ -1655,7 +2481,10 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
                               key: const Key('tt_pick_shared_image_button'),
                               onPressed: () =>
                                   _pickGalleryImage(isOverride: false),
-                              icon: const Icon(Icons.photo_library_outlined, size: 15),
+                              icon: const Icon(
+                                Icons.photo_library_outlined,
+                                size: 15,
+                              ),
                               label: const Text('사진 선택 (공통)'),
                             ),
                             if (_sharedImageDraft != null &&
@@ -1710,7 +2539,10 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
                               key: const Key('tt_pick_override_image_button'),
                               onPressed: () =>
                                   _pickGalleryImage(isOverride: true),
-                              icon: const Icon(Icons.add_photo_alternate_outlined, size: 15),
+                              icon: const Icon(
+                                Icons.add_photo_alternate_outlined,
+                                size: 15,
+                              ),
                               label: const Text('사진 선택 (이 칸만)'),
                             ),
                             if (_overrideImageDraft != null &&
@@ -1870,6 +2702,56 @@ class _MinuteStepperCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _TitleEditorDialog extends StatefulWidget {
+  const _TitleEditorDialog({required this.initialTitle});
+
+  final String initialTitle;
+
+  @override
+  State<_TitleEditorDialog> createState() => _TitleEditorDialogState();
+}
+
+class _TitleEditorDialogState extends State<_TitleEditorDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialTitle);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('시간표 한 줄 제목', style: AppTextStyles.title(context)),
+      content: TextField(
+        key: const Key('tt_title_input_field'),
+        controller: _controller,
+        decoration: const InputDecoration(
+          hintText: '예: 지옥의 월요일과 꿈같은 금요일 휴재',
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          key: const Key('tt_title_save_button'),
+          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+          child: const Text('저장'),
+        ),
+      ],
     );
   }
 }
