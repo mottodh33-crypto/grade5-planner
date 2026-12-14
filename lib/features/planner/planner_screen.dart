@@ -473,6 +473,10 @@ class _PlannerScreenState extends State<PlannerScreen> {
                             dailyFocusSeconds: widget.dailyFocusSeconds,
                             studyLogs: widget.studyLogs,
                             onGoToPlanner: () => _selectSubTab(3),
+                            onSelectDate: (date) {
+                              widget.onSelectDate(date);
+                              _selectSubTab(3);
+                            },
                           ),
                           const SizedBox(height: AppSpacing.sectionGap),
                           StudyStatsCard(

@@ -144,3 +144,107 @@ Set<int> collectRecordedDaysForYear({
 
   return Set<int>.unmodifiable(days);
 }
+
+/// 해당 연도와 월(1~12)의 총 일수(28~31일)를 반환한다.
+int daysInMonth(int year, int month) => DateTime(year, month + 1, 0).day;
+
+/// 월별 공부 일수 집계 모델.
+class MonthlyStudyCount {
+  const MonthlyStudyCount({
+    required this.month,
+    required this.recordedDays,
+    required this.totalDays,
+  });
+
+  final int month;
+  final int recordedDays;
+  final int totalDays;
+
+  double get ratio => totalDays == 0 ? 0 : recordedDays / totalDays;
+
+  int get percent => (ratio * 100).round();
+}
+
+/// 1월~12월 각각의 기록 일수 및 해당 월 총 일수를 계산한다.
+List<MonthlyStudyCount> computeMonthlyStudyCounts({
+  required int year,
+  required Set<int> recordedDays,
+}) {
+  final maxDays = daysInYear(year);
+  final countsByMonth = List<int>.filled(12, 0);
+  for (final day in recordedDays) {
+    if (day < 1 || day > maxDays) continue;
+    final date = dateFromDayOfYear(year, day);
+    countsByMonth[date.month - 1] += 1;
+  }
+  return List<MonthlyStudyCount>.generate(
+    12,
+    (index) {
+      final month = index + 1;
+      return MonthlyStudyCount(
+        month: month,
+        recordedDays: countsByMonth[index],
+        totalDays: daysInMonth(year, month),
+      );
+    },
+    growable: false,
+  );
+}
+
+/// 한 해 중 공부를 가장 열심히 한 달(기록 일수 최다, 동률 시 달성 비율·최근 월 우선)을 찾는다.
+MonthlyStudyCount? findMostDiligentMonth(List<MonthlyStudyCount> counts) {
+  MonthlyStudyCount? best;
+  for (final item in counts) {
+    if (item.recordedDays <= 0) continue;
+    if (best == null) {
+      best = item;
+      continue;
+    }
+    if (item.recordedDays > best.recordedDays) {
+      best = item;
+    } else if (item.recordedDays == best.recordedDays) {
+      if (item.ratio > best.ratio) {
+        best = item;
+      } else if (item.ratio == best.ratio && item.month > best.month) {
+        best = item;
+      }
+    }
+  }
+  return best;
+}
+
+/// 해당 연도에서 가장 긴 연속 공부일 수(스트릭)를 계산한다.
+int computeLongestStreakForYear(
+  Set<int> recordedDays, {
+  required int totalDays,
+}) {
+  var longest = 0;
+  var current = 0;
+  for (var day = 1; day <= totalDays; day++) {
+    if (recordedDays.contains(day)) {
+      current += 1;
+      if (current > longest) {
+        longest = current;
+      }
+    } else {
+      current = 0;
+    }
+  }
+  return longest;
+}
+
+/// 해당 연도 전체 누적 순공 시간(초)을 계산한다.
+int computeYearlyFocusSeconds({
+  required int year,
+  required Map<String, int> dailyFocusSeconds,
+}) {
+  var total = 0;
+  dailyFocusSeconds.forEach((key, seconds) {
+    if (seconds <= 0) return;
+    final parsed = _parseDateKey(key);
+    if (parsed != null && parsed.year == year) {
+      total += seconds;
+    }
+  });
+  return total;
+}

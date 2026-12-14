@@ -14,7 +14,7 @@ Future<void> main() async {
   runApp(const Grade5PlannerApp());
 }
 
-/// 모두의 내신 루트 위젯 (다크 모드 기본 · 라이트 모드 전환 지원).
+/// 모두의 시험 루트 위젯 (다크 모드 기본 · 라이트 모드 전환 지원).
 class Grade5PlannerApp extends StatefulWidget {
   const Grade5PlannerApp({
     super.key,
@@ -66,7 +66,7 @@ class _Grade5PlannerAppState extends State<Grade5PlannerApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '모두의 내신',
+      title: '모두의 시험',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,

@@ -1906,6 +1906,129 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('공인중개사 대비'), findsOneWidget);
   });
+
+  test('월별 공부 일수 집계, 최다 학습월(동률 시 비율 우선), 최장 연속, 연간 순공시간 계산을 검증한다', () {
+    expect(daysInMonth(2026, 2), 28);
+    expect(daysInMonth(2024, 2), 29);
+    expect(daysInMonth(2026, 4), 30);
+    expect(daysInMonth(2026, 12), 31);
+
+    final emptyCounts = computeMonthlyStudyCounts(
+      year: 2026,
+      recordedDays: const <int>{},
+    );
+    expect(emptyCounts.length, 12);
+    expect(findMostDiligentMonth(emptyCounts), isNull);
+
+    // 1월 10일(10/31) vs 2월 10일(10/28) -> 동률일 때 달성 비율이 더 높은 2월 우선
+    final tieDays = <int>{
+      for (var d = 1; d <= 10; d++) dayOfYear(DateTime(2026, 1, d)),
+      for (var d = 1; d <= 10; d++) dayOfYear(DateTime(2026, 2, d)),
+    };
+    final tieCounts = computeMonthlyStudyCounts(
+      year: 2026,
+      recordedDays: tieDays,
+    );
+    final tieBest = findMostDiligentMonth(tieCounts);
+    expect(tieBest, isNotNull);
+    expect(tieBest!.month, 2);
+    expect(tieBest.recordedDays, 10);
+    expect(tieBest.totalDays, 28);
+
+    // 연속 일수 & 연간 순공 합계(타 연도 제외)
+    final streakDays = <int>{
+      dayOfYear(DateTime(2026, 3, 1)),
+      dayOfYear(DateTime(2026, 3, 2)),
+      dayOfYear(DateTime(2026, 3, 3)),
+      dayOfYear(DateTime(2026, 3, 5)),
+      dayOfYear(DateTime(2026, 3, 6)),
+    };
+    expect(computeLongestStreakForYear(streakDays, totalDays: 365), 3);
+
+    final totalSeconds = computeYearlyFocusSeconds(
+      year: 2026,
+      dailyFocusSeconds: const <String, int>{
+        '2026-04-01': 3600,
+        '2026-04-02': 1800,
+        '2025-12-31': 9999,
+      },
+    );
+    expect(totalSeconds, 5400);
+  });
+
+  testWidgets('모두의 시험 앱명, Y축 5단위(0~30) X축 1~12 월별 공부 일수 차트, 360px 양 테마 무오버플로우를 검증한다',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final multiMonthFocus = <String, int>{};
+    // 2월 5일, 3월 12일, 4월 20일 기록
+    for (var d = 1; d <= 5; d++) {
+      multiMonthFocus[focusDateKey(DateTime(2026, 2, d))] = 1800;
+    }
+    for (var d = 1; d <= 12; d++) {
+      multiMonthFocus[focusDateKey(DateTime(2026, 3, d))] = 3600;
+    }
+    for (var d = 1; d <= 20; d++) {
+      multiMonthFocus[focusDateKey(DateTime(2026, 4, d))] = 5400;
+    }
+
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      PlannerStorage.dailyFocusSecondsKey: jsonEncode(multiMonthFocus),
+    });
+
+    DateTime fixedClock() => DateTime(2026, 12, 14, 10, 0, 0);
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        key: UniqueKey(),
+        enableMobileAds: false,
+        clock: fixedClock,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(materialApp.title, '모두의 시험');
+
+    await tester.tap(find.byKey(const Key('subtab_stats')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('yearly_monthly_bar_chart')), findsOneWidget);
+    expect(find.text('가장 열심히 한 달 · 4월 (20/30일)'), findsOneWidget);
+
+    for (final tick in <int>[0, 5, 10, 15, 20, 25, 30]) {
+      expect(find.text('$tick'), findsWidgets);
+    }
+    for (var month = 1; month <= 12; month++) {
+      expect(find.byKey(Key('monthly_bar_$month')), findsOneWidget);
+      expect(find.text('$month'), findsWidgets);
+    }
+
+    await tester.ensureVisible(find.byKey(const Key('monthly_bar_3')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('monthly_bar_3')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('monthly_selected_detail')),
+        matching: find.text('3월 · 12 / 31일 공부 (39%)'),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+
+    await tester.ensureVisible(find.byKey(const Key('toggle_theme_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('toggle_theme_button')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _FakeDndService implements DndService {
