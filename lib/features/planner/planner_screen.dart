@@ -7,7 +7,9 @@ import '../../../models/exam_info.dart';
 import '../../../models/exam_session.dart';
 import '../../../models/study_log_entry.dart';
 import '../../../models/study_subject.dart';
+import '../../../models/weekly_timetable.dart';
 import '../../../services/dnd_service.dart';
+import '../../../services/timetable_image_picker.dart';
 import '../../../theme/app_colors.dart';
 import '../../../theme/app_text_styles.dart';
 import '../../../theme/app_tokens.dart';
@@ -28,6 +30,7 @@ import 'widgets/study_stats_card.dart';
 import 'widgets/subject_card.dart';
 import 'widgets/subject_form_sheet.dart';
 import 'widgets/timer_subject_list.dart';
+import 'widgets/weekly_timetable_tab.dart';
 import 'widgets/yearly_rgb_ring_card.dart';
 
 /// 1번 탭: 열품타(YPT) 감성 대형 순공 타이머 홈 + 4개 서브탭(타이머 · 교재 · 통계 · 플래너).
@@ -71,6 +74,9 @@ class PlannerScreen extends StatefulWidget {
     required this.onToggleDailyTimeSlot,
     required this.onUpdateCsatSettings,
     required this.onSaveCsatSession,
+    this.weeklyTimetable = const WeeklyTimetableStore(),
+    this.onUpdateWeeklyTimetable,
+    this.timetableImagePicker,
   });
 
   final List<ExamSession> sessions;
@@ -117,6 +123,10 @@ class PlannerScreen extends StatefulWidget {
   final Future<void> Function(CsatSettings updated) onUpdateCsatSettings;
   final Future<void> Function(CsatPeriod period, int elapsedSeconds)
       onSaveCsatSession;
+  final WeeklyTimetableStore weeklyTimetable;
+  final Future<void> Function(WeeklyTimetableStore next)?
+      onUpdateWeeklyTimetable;
+  final TimetableImagePicker? timetableImagePicker;
 
   @override
   State<PlannerScreen> createState() => _PlannerScreenState();
@@ -493,7 +503,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                             onAddLog: () => _openStudyLogSheet(context),
                             onDeleteLog: widget.onDeleteStudyLog,
                           ),
-                        ] else ...<Widget>[
+                        ] else if (_subTabIndex == 3) ...<Widget>[
                           YearlyRgbMiniBadge(
                             selectedDate: widget.selectedDate,
                             dailyPages: widget.dailyPages,
@@ -516,7 +526,14 @@ class _PlannerScreenState extends State<PlannerScreen> {
                             onDeleteTask: widget.onDeleteDailyTask,
                             onToggleTimeSlot: widget.onToggleDailyTimeSlot,
                           ),
-                        ],
+                        ] else
+                          WeeklyTimetableTab(
+                            store: widget.weeklyTimetable,
+                            onChanged: (next) {
+                              widget.onUpdateWeeklyTimetable?.call(next);
+                            },
+                            imagePicker: widget.timetableImagePicker,
+                          ),
                       ],
                     ),
                   ),
@@ -750,6 +767,7 @@ class _SubTabBar extends StatelessWidget {
     (key: Key('subtab_textbook'), label: '교재'),
     (key: Key('subtab_stats'), label: '통계'),
     (key: Key('subtab_planner'), label: '플래너'),
+    (key: Key('subtab_timetable'), label: '시간표'),
   ];
 
   @override

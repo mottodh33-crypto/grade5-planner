@@ -12,7 +12,9 @@ import '../models/exam_session.dart';
 import '../models/study_log_entry.dart';
 import '../models/study_subject.dart';
 import '../models/university_gpa.dart';
+import '../models/weekly_timetable.dart';
 import '../services/dnd_service.dart';
+import '../services/timetable_image_picker.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
 import '../utils/focus_time_formatter.dart';
@@ -27,6 +29,7 @@ class AppShell extends StatefulWidget {
     this.enableMobileAds = true,
     this.clock,
     this.dndService,
+    this.timetableImagePicker,
     this.isDarkMode = true,
     this.onToggleThemeMode,
   });
@@ -35,6 +38,7 @@ class AppShell extends StatefulWidget {
   final bool enableMobileAds;
   final DateTime Function()? clock;
   final DndService? dndService;
+  final TimetableImagePicker? timetableImagePicker;
   final bool isDarkMode;
   final VoidCallback? onToggleThemeMode;
 
@@ -58,6 +62,7 @@ class _AppShellState extends State<AppShell> {
   Map<String, DailyPlannerPage> _dailyPages = const <String, DailyPlannerPage>{};
   CsatSettings _csatSettings = const CsatSettings();
   UniversityGpaData _universityGpa = const UniversityGpaData();
+  WeeklyTimetableStore _weeklyTimetable = const WeeklyTimetableStore();
   late DateTime _selectedDate;
   bool _isLoading = true;
 
@@ -101,6 +106,7 @@ class _AppShellState extends State<AppShell> {
     final loadedDailyPages = await widget.storage.loadDailyPlannerPages();
     final loadedCsatSettings = await widget.storage.loadCsatSettings();
     final loadedUniversityGpa = await widget.storage.loadUniversityGpa();
+    final loadedWeeklyTimetable = await widget.storage.loadWeeklyTimetable();
     if (!mounted) return;
     setState(() {
       _sessions = loadedSessions;
@@ -110,6 +116,7 @@ class _AppShellState extends State<AppShell> {
       _dailyPages = loadedDailyPages;
       _csatSettings = loadedCsatSettings;
       _universityGpa = loadedUniversityGpa;
+      _weeklyTimetable = loadedWeeklyTimetable;
       _isLoading = false;
     });
   }
@@ -200,6 +207,11 @@ class _AppShellState extends State<AppShell> {
   Future<void> _updateUniversityGpa(UniversityGpaData next) async {
     setState(() => _universityGpa = next);
     await widget.storage.saveUniversityGpa(next);
+  }
+
+  Future<void> _updateWeeklyTimetable(WeeklyTimetableStore next) async {
+    setState(() => _weeklyTimetable = next);
+    await widget.storage.saveWeeklyTimetable(next);
   }
 
   Future<void> _addSubject(StudySubject created) async {
@@ -468,6 +480,9 @@ class _AppShellState extends State<AppShell> {
               onToggleDailyTimeSlot: _toggleDailyTimeSlot,
               onUpdateCsatSettings: _updateCsatSettings,
               onSaveCsatSession: _recordCsatSession,
+              weeklyTimetable: _weeklyTimetable,
+              onUpdateWeeklyTimetable: _updateWeeklyTimetable,
+              timetableImagePicker: widget.timetableImagePicker,
             ),
             CalculatorScreen(
               sessions: _sessions,

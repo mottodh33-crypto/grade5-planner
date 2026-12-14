@@ -11,7 +11,9 @@ import 'package:grade5_planner/models/grade_summary.dart';
 import 'package:grade5_planner/models/study_log_entry.dart';
 import 'package:grade5_planner/models/study_subject.dart';
 import 'package:grade5_planner/models/university_gpa.dart';
+import 'package:grade5_planner/models/weekly_timetable.dart';
 import 'package:grade5_planner/services/dnd_service.dart';
+import 'package:grade5_planner/services/timetable_image_picker.dart';
 import 'package:grade5_planner/utils/focus_time_formatter.dart';
 import 'package:grade5_planner/utils/yearly_rgb_palette.dart';
 import 'package:material_ui/material_ui.dart';
@@ -2288,6 +2290,270 @@ void main() {
     expect(tester.widget<Text>(find.byKey(const Key('uni_total_gpa'))).data, '3.80');
     expect(tester.takeException(), isNull);
   });
+
+  test('TimetableBellSettings 교시·점심 생성 및 과목 공통 이미지 + 개별 교시 오버라이드, 직렬화를 검증한다', () {
+    // 1) 기본 설정: 09:00 1교시, 50분 수업, 10분 쉬는시간, 4교시 후 60분 점심
+    final defaultSettings = TimetableBellSettings();
+    final periods = defaultSettings.generatePeriods(maxPeriods: 6);
+    expect(periods[0].startMinute, 540);
+    expect(periods[0].endMinute, 590); // 09:00~09:50
+    expect(periods[1].startMinute, 600); // 10:00
+    expect(periods[3].startMinute, 720);
+    expect(periods[3].endMinute, 770); // 4교시 12:00~12:50
+    expect(defaultSettings.lunchRange, (startMinute: 770, endMinute: 830)); // 12:50~13:50
+    expect(periods[4].startMinute, 830);
+    expect(periods[4].endMinute, 880); // 5교시 13:50~14:40
+
+    // 커스텀 교시 설정: 08:30 시작, 45분 수업, 10분 휴식, 3교시 후 50분 점심
+    final customSettings = TimetableBellSettings(
+      startHour: 8,
+      endHour: 23,
+      firstPeriodStartMinute: 510,
+      classDurationMinutes: 45,
+      breakDurationMinutes: 10,
+      lunchAfterPeriod: 3,
+      lunchDurationMinutes: 50,
+    );
+    final customPeriods = customSettings.generatePeriods(maxPeriods: 5);
+    expect(customPeriods[0].rangeText, '08:30~09:15');
+    expect(customPeriods[2].rangeText, '10:20~11:05');
+    expect(customSettings.lunchRange, (startMinute: 665, endMinute: 715));
+    expect(customPeriods[3].rangeText, '11:55~12:40');
+
+    // 2) 고등(1~3) / 대학(1~4) × 4학기(방학 포함) 스코프 키 + 공통/개별 이미지 연동
+    var store = const WeeklyTimetableStore();
+    expect(store.activeKey, 'highSchool_y1_semester1');
+    store = store.selectScope(
+      level: TimetableSchoolLevel.university,
+      year: 4,
+      term: TimetableTerm.winterBreak,
+    );
+    expect(store.activeKey, 'university_y4_winterBreak');
+
+    final tueMath = WeeklyTimetableBlock(
+      id: 'b_tue_math',
+      dayOfWeek: 2,
+      startMinute: 540,
+      endMinute: 590,
+      periodNumber: 1,
+      subjectName: '수학',
+    );
+    final thuMath = WeeklyTimetableBlock(
+      id: 'b_thu_math',
+      dayOfWeek: 4,
+      startMinute: 660,
+      endMinute: 710,
+      periodNumber: 3,
+      subjectName: '수학',
+    );
+    const sharedImg = TimetableCoverImage(base64Data: 'SHARED_B64');
+    const overrideImg = TimetableCoverImage(base64Data: 'OVERRIDE_B64');
+
+    store = store
+        .upsertBlock(tueMath)
+        .upsertBlock(thuMath)
+        .setSubjectSharedImage('수학', sharedImg);
+
+    expect(store.activePage.resolveImageForBlock(tueMath), sharedImg);
+    expect(store.activePage.resolveImageForBlock(thuMath), sharedImg);
+
+    // 목요일 3교시만 다른 이미지로 오버라이드
+    store = store.setBlockOverrideImage('b_thu_math', overrideImg);
+    final pageAfterOverride = store.activePage;
+    expect(
+      pageAfterOverride.resolveImageForBlock(pageAfterOverride.blocks[0]),
+      sharedImg,
+    );
+    expect(
+      pageAfterOverride.resolveImageForBlock(pageAfterOverride.blocks[1]),
+      overrideImg,
+    );
+    expect(pageAfterOverride.hasCustomOverride(pageAfterOverride.blocks[1]), isTrue);
+
+    // JSON 왕복 직렬화 검증 + 오버라이드 해제 시 공통 이미지 복귀
+    final restored = WeeklyTimetableStore.fromJson(store.toJson())
+        .clearBlockOverrideImage('b_thu_math');
+    expect(restored.activeKey, 'university_y4_winterBreak');
+    expect(
+      restored.activePage.resolveImageForBlock(restored.activePage.blocks[1]),
+      sharedImg,
+    );
+  });
+
+  testWidgets('1번 탭 시간표(고등/대학 학기·방학, 09~22시 커스텀, 교시·점심 설정, 공통/개별 사진 연동)를 360px 양 테마에서 검증한다',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final fakePicker = _FakeTimetableImagePicker(<String>[
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    ]);
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        enableMobileAds: false,
+        timetableImagePicker: fakePicker,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 5번째 서브탭 '시간표' 진입
+    await tester.tap(find.byKey(const Key('subtab_timetable')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('weekly_timetable_grid')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tt_time_range_text'))).data,
+      '09:00 ~ 22:00',
+    );
+
+    // 앞뒤 시간 확장: 08:00 ~ 23:00
+    await tester.ensureVisible(find.byKey(const Key('tt_start_earlier')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_start_earlier')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_end_later')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tt_time_range_text'))).data,
+      '08:00 ~ 23:00',
+    );
+
+    // 대학생 2학년 겨울방학 전환 확인 후 고등 1학년 1학기 복귀
+    await tester.ensureVisible(find.byKey(const Key('tt_level_university')));
+    await tester.tap(find.byKey(const Key('tt_level_university')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('tt_year_2')));
+    await tester.tap(find.byKey(const Key('tt_year_2')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('tt_term_winterBreak')));
+    await tester.tap(find.byKey(const Key('tt_term_winterBreak')));
+    await tester.pumpAndSettle();
+    expect(find.text('대학생 2학년 · 겨울방학'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('tt_level_high_school')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_level_high_school')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('tt_year_1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_year_1')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('tt_term_semester1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_term_semester1')));
+    await tester.pumpAndSettle();
+    expect(find.text('고등학생 1학년 · 1학기'), findsOneWidget);
+
+    // 교시·점심 시간 커스텀 (수업 45분)
+    await tester.ensureVisible(find.byKey(const Key('tt_bell_settings_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_bell_settings_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('tt_bell_class_field')), '45');
+    await tester.ensureVisible(find.byKey(const Key('tt_bell_save_button')));
+    await tester.tap(find.byKey(const Key('tt_bell_save_button')));
+    await tester.pumpAndSettle();
+
+    // 1) 화요일 1교시 '수학' 추가 + 과목 공통 이미지 업로드
+    await tester.ensureVisible(find.byKey(const Key('tt_add_block_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_add_block_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('tt_block_subject_field')), '수학');
+    await tester.ensureVisible(find.byKey(const Key('tt_block_day_2')));
+    await tester.tap(find.byKey(const Key('tt_block_day_2')));
+    await tester.ensureVisible(find.byKey(const Key('tt_pick_period_1')));
+    await tester.tap(find.byKey(const Key('tt_pick_period_1')));
+    await tester.ensureVisible(find.byKey(const Key('tt_pick_shared_image_button')));
+    await tester.tap(find.byKey(const Key('tt_pick_shared_image_button')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('tt_block_save_button')));
+    await tester.tap(find.byKey(const Key('tt_block_save_button')));
+    await tester.pumpAndSettle();
+
+    // 2) 목요일 3교시 '수학' 추가 (별도 사진 선택 없이도 화/목 모두 공통 이미지 연동됨)
+    await tester.ensureVisible(find.byKey(const Key('tt_add_block_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_add_block_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('tt_block_subject_field')), '수학');
+    await tester.ensureVisible(find.byKey(const Key('tt_block_day_4')));
+    await tester.tap(find.byKey(const Key('tt_block_day_4')));
+    await tester.ensureVisible(find.byKey(const Key('tt_pick_period_3')));
+    await tester.tap(find.byKey(const Key('tt_pick_period_3')));
+    await tester.ensureVisible(find.byKey(const Key('tt_block_save_button')));
+    await tester.tap(find.byKey(const Key('tt_block_save_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('공통'), findsNWidgets(2));
+    expect(find.text('개별'), findsNothing);
+
+    // 3) 목요일 3교시 블록 탭 -> '이 칸만 개별 사진' 업로드 -> 화요일은 공통, 목요일은 개별로 분기
+    final prefs = await SharedPreferences.getInstance();
+    final savedStore = await PlannerStorage(preferences: prefs).loadWeeklyTimetable();
+    final thuBlock = savedStore.activePage.blocks.firstWhere((b) => b.dayOfWeek == 4);
+    await tester.ensureVisible(find.byKey(Key('tt_block_${thuBlock.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('tt_block_${thuBlock.id}')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('tt_pick_override_image_button')));
+    await tester.tap(find.byKey(const Key('tt_pick_override_image_button')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('tt_block_save_button')));
+    await tester.tap(find.byKey(const Key('tt_block_save_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('공통'), findsOneWidget);
+    expect(find.text('개별'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 라이트 모드 무오버플로우 확인
+    await tester.ensureVisible(find.byKey(const Key('toggle_theme_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('toggle_theme_button')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // 재시작 후 영구 저장 확인
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        key: UniqueKey(),
+        enableMobileAds: false,
+        timetableImagePicker: fakePicker,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('subtab_timetable')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tt_time_range_text'))).data,
+      '08:00 ~ 23:00',
+    );
+    expect(find.text('공통'), findsOneWidget);
+    expect(find.text('개별'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class _FakeTimetableImagePicker implements TimetableImagePicker {
+  _FakeTimetableImagePicker(this._images);
+
+  final List<String> _images;
+  int _index = 0;
+
+  @override
+  Future<String?> pickImageBase64() async {
+    if (_images.isEmpty) return null;
+    final picked = _images[_index % _images.length];
+    _index++;
+    return picked;
+  }
 }
 
 class _FakeDndService implements DndService {

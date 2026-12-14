@@ -9,6 +9,7 @@ import '../models/exam_session.dart';
 import '../models/study_log_entry.dart';
 import '../models/study_subject.dart';
 import '../models/university_gpa.dart';
+import '../models/weekly_timetable.dart';
 
 /// 기기 내 로컬 저장소(SharedPreferences) 전용 플래너·성적·공부 기록 저장소.
 class PlannerStorage {
@@ -28,6 +29,7 @@ class PlannerStorage {
   static const String csatSettingsKey = 'csat_settings_v1';
   static const String themeModeKey = 'theme_mode_v1';
   static const String universityGpaKey = 'university_gpa_v1';
+  static const String weeklyTimetableKey = 'weekly_timetable_v1';
 
   static const String defaultSessionId = 'session_default';
 
@@ -318,5 +320,32 @@ class PlannerStorage {
   Future<void> saveUniversityGpa(UniversityGpaData data) async {
     final prefs = await _prefs();
     await prefs.setString(universityGpaKey, jsonEncode(data.toJson()));
+  }
+
+  Future<WeeklyTimetableStore> loadWeeklyTimetable() async {
+    final prefs = await _prefs();
+    final raw = prefs.getString(weeklyTimetableKey);
+    if (raw == null || raw.isEmpty) {
+      return const WeeklyTimetableStore();
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        return WeeklyTimetableStore.fromJson(decoded);
+      }
+      if (decoded is Map) {
+        return WeeklyTimetableStore.fromJson(
+          Map<String, dynamic>.from(decoded),
+        );
+      }
+    } catch (_) {
+      // 손상된 시간표 데이터가 있더라도 기본 시간표로 복구한다.
+    }
+    return const WeeklyTimetableStore();
+  }
+
+  Future<void> saveWeeklyTimetable(WeeklyTimetableStore store) async {
+    final prefs = await _prefs();
+    await prefs.setString(weeklyTimetableKey, jsonEncode(store.toJson()));
   }
 }

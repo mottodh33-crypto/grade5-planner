@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'data/planner_storage.dart';
 import 'services/ad_service.dart';
 import 'services/dnd_service.dart';
+import 'services/timetable_image_picker.dart';
 import 'theme/app_theme.dart';
 import 'widgets/app_shell.dart';
 
@@ -22,6 +23,7 @@ class Grade5PlannerApp extends StatefulWidget {
     this.enableMobileAds = true,
     this.clock,
     this.dndService,
+    this.timetableImagePicker,
     this.initialIsDarkMode,
   });
 
@@ -29,6 +31,7 @@ class Grade5PlannerApp extends StatefulWidget {
   final bool enableMobileAds;
   final DateTime Function()? clock;
   final DndService? dndService;
+  final TimetableImagePicker? timetableImagePicker;
   final bool? initialIsDarkMode;
 
   @override
@@ -82,6 +85,7 @@ class _Grade5PlannerAppState extends State<Grade5PlannerApp> {
         enableMobileAds: widget.enableMobileAds,
         clock: widget.clock,
         dndService: widget.dndService,
+        timetableImagePicker: widget.timetableImagePicker,
         isDarkMode: _isDarkMode,
         onToggleThemeMode: _toggleThemeMode,
       ),
