@@ -11,16 +11,19 @@ class CreateSessionResult {
   const CreateSessionResult({
     required this.examInfo,
     required this.copySubjects,
+    this.schoolYear = 1,
   });
 
   final ExamInfo examInfo;
   final bool copySubjects;
+  final int schoolYear;
 }
 
 /// 새 시험(중간고사·기말고사 등) 추가 바텀시트.
 Future<CreateSessionResult?> showCreateSessionSheet(
   BuildContext context, {
   required bool hasExistingSubjects,
+  int initialSchoolYear = 1,
 }) {
   return showModalBottomSheet<CreateSessionResult>(
     context: context,
@@ -28,6 +31,7 @@ Future<CreateSessionResult?> showCreateSessionSheet(
     useSafeArea: true,
     builder: (context) => _CreateSessionSheet(
       hasExistingSubjects: hasExistingSubjects,
+      initialSchoolYear: initialSchoolYear,
     ),
   );
 }
@@ -35,9 +39,11 @@ Future<CreateSessionResult?> showCreateSessionSheet(
 class _CreateSessionSheet extends StatefulWidget {
   const _CreateSessionSheet({
     required this.hasExistingSubjects,
+    this.initialSchoolYear = 1,
   });
 
   final bool hasExistingSubjects;
+  final int initialSchoolYear;
 
   @override
   State<_CreateSessionSheet> createState() => _CreateSessionSheetState();
@@ -48,11 +54,13 @@ class _CreateSessionSheetState extends State<_CreateSessionSheet> {
   final _titleController = TextEditingController();
   DateTime? _selectedDate;
   late bool _copySubjects;
+  late int _schoolYear;
 
   @override
   void initState() {
     super.initState();
     _copySubjects = widget.hasExistingSubjects;
+    _schoolYear = widget.initialSchoolYear.clamp(1, 3);
   }
 
   @override
@@ -107,6 +115,7 @@ class _CreateSessionSheetState extends State<_CreateSessionSheet> {
           examDate: _selectedDate,
         ),
         copySubjects: widget.hasExistingSubjects && _copySubjects,
+        schoolYear: _schoolYear,
       ),
     );
   }
@@ -155,6 +164,57 @@ class _CreateSessionSheetState extends State<_CreateSessionSheet> {
                       }
                       return null;
                     },
+                  ),
+                  const SizedBox(height: AppSpacing.sectionGap),
+                  Text('학년 선택 (고등 내신)',
+                      style: AppTextStyles.bodySemiBold(context)),
+                  const SizedBox(height: AppSpacing.elementGap),
+                  Row(
+                    children: <Widget>[
+                      for (var year = 1; year <= 3; year++) ...<Widget>[
+                        if (year > 1) const SizedBox(width: 8),
+                        Expanded(
+                          child: Material(
+                            color: _schoolYear == year
+                                ? palette.primaryTint
+                                : palette.surface,
+                            shape: RoundedRectangleBorder(
+                              borderRadius:
+                                  BorderRadius.circular(AppRadius.control),
+                              side: BorderSide(
+                                color: _schoolYear == year
+                                    ? palette.primary
+                                    : palette.border,
+                                width: 1,
+                              ),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              key: Key('create_session_year_$year'),
+                              onTap: () {
+                                HapticFeedback.lightImpact();
+                                setState(() => _schoolYear = year);
+                              },
+                              child: SizedBox(
+                                height: 42,
+                                child: Center(
+                                  child: Text(
+                                    '$year학년',
+                                    style: AppTextStyles.bodySemiBold(context)
+                                        .copyWith(
+                                      fontSize: 13,
+                                      color: _schoolYear == year
+                                          ? palette.primary
+                                          : palette.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: AppSpacing.sectionGap),
                   Row(

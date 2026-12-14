@@ -6,12 +6,15 @@ class ExamSession {
   ExamSession({
     required this.id,
     required this.examInfo,
+    int schoolYear = 1,
     this.subjects = const <StudySubject>[],
     DateTime? createdAt,
-  }) : createdAt = createdAt ?? DateTime.now();
+  })  : schoolYear = schoolYear.clamp(1, 3),
+        createdAt = createdAt ?? DateTime.now();
 
   final String id;
   final ExamInfo examInfo;
+  final int schoolYear;
   final List<StudySubject> subjects;
   final DateTime createdAt;
 
@@ -28,12 +31,14 @@ class ExamSession {
   ExamSession copyWith({
     String? id,
     ExamInfo? examInfo,
+    int? schoolYear,
     List<StudySubject>? subjects,
     DateTime? createdAt,
   }) {
     return ExamSession(
       id: id ?? this.id,
       examInfo: examInfo ?? this.examInfo,
+      schoolYear: schoolYear ?? this.schoolYear,
       subjects: subjects ?? this.subjects,
       createdAt: createdAt ?? this.createdAt,
     );
@@ -43,6 +48,7 @@ class ExamSession {
     return <String, dynamic>{
       'id': id,
       'examInfo': examInfo.toJson(),
+      'schoolYear': schoolYear,
       'subjects': subjects.map((item) => item.toJson()).toList(growable: false),
       'createdAt': createdAt.toIso8601String(),
     };
@@ -70,9 +76,12 @@ class ExamSession {
         ? DateTime.tryParse(rawCreatedAt)
         : null;
 
+    final rawSchoolYear = (json['schoolYear'] as num?)?.toInt() ?? 1;
+
     return ExamSession(
       id: (json['id'] as String?) ?? '',
       examInfo: examInfo,
+      schoolYear: rawSchoolYear.clamp(1, 3),
       subjects: subjects,
       createdAt: parsedCreatedAt ?? DateTime.now(),
     );

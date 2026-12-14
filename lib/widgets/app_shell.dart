@@ -11,6 +11,7 @@ import '../models/exam_info.dart';
 import '../models/exam_session.dart';
 import '../models/study_log_entry.dart';
 import '../models/study_subject.dart';
+import '../models/university_gpa.dart';
 import '../services/dnd_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
@@ -56,6 +57,7 @@ class _AppShellState extends State<AppShell> {
   Map<String, int> _dailyFocusSeconds = const <String, int>{};
   Map<String, DailyPlannerPage> _dailyPages = const <String, DailyPlannerPage>{};
   CsatSettings _csatSettings = const CsatSettings();
+  UniversityGpaData _universityGpa = const UniversityGpaData();
   late DateTime _selectedDate;
   bool _isLoading = true;
 
@@ -98,6 +100,7 @@ class _AppShellState extends State<AppShell> {
     final loadedDailyFocus = await widget.storage.loadDailyFocusSeconds();
     final loadedDailyPages = await widget.storage.loadDailyPlannerPages();
     final loadedCsatSettings = await widget.storage.loadCsatSettings();
+    final loadedUniversityGpa = await widget.storage.loadUniversityGpa();
     if (!mounted) return;
     setState(() {
       _sessions = loadedSessions;
@@ -106,6 +109,7 @@ class _AppShellState extends State<AppShell> {
       _dailyFocusSeconds = loadedDailyFocus;
       _dailyPages = loadedDailyPages;
       _csatSettings = loadedCsatSettings;
+      _universityGpa = loadedUniversityGpa;
       _isLoading = false;
     });
   }
@@ -121,11 +125,12 @@ class _AppShellState extends State<AppShell> {
     await widget.storage.saveActiveSessionId(sessionId);
   }
 
-  Future<void> _openCreateSession() async {
+  Future<void> _openCreateSession({int? initialSchoolYear}) async {
     final current = _activeSession;
     final result = await showCreateSessionSheet(
       context,
       hasExistingSubjects: current.subjects.isNotEmpty,
+      initialSchoolYear: initialSchoolYear ?? current.schoolYear,
     );
     if (result == null || !mounted) return;
 
@@ -147,6 +152,7 @@ class _AppShellState extends State<AppShell> {
     final newSession = ExamSession(
       id: _nextId('session'),
       examInfo: result.examInfo,
+      schoolYear: result.schoolYear,
       subjects: copiedSubjects,
     );
 
@@ -183,6 +189,17 @@ class _AppShellState extends State<AppShell> {
 
   Future<void> _saveExamInfo(ExamInfo info) async {
     await _saveActiveSession(_activeSession.copyWith(examInfo: info));
+  }
+
+  Future<void> _updateActiveSessionSchoolYear(int schoolYear) async {
+    final normalized = schoolYear.clamp(1, 3);
+    if (_activeSession.schoolYear == normalized) return;
+    await _saveActiveSession(_activeSession.copyWith(schoolYear: normalized));
+  }
+
+  Future<void> _updateUniversityGpa(UniversityGpaData next) async {
+    setState(() => _universityGpa = next);
+    await widget.storage.saveUniversityGpa(next);
   }
 
   Future<void> _addSubject(StudySubject created) async {
@@ -457,9 +474,14 @@ class _AppShellState extends State<AppShell> {
               activeSession: _activeSession,
               isLoading: _isLoading,
               onSelectSession: _selectSession,
-              onCreateSession: _openCreateSession,
+              onCreateSession: () => _openCreateSession(),
+              onCreateSessionForYear: (year) =>
+                  _openCreateSession(initialSchoolYear: year),
+              onUpdateSessionSchoolYear: _updateActiveSessionSchoolYear,
               onAddSubject: _addSubject,
               onUpdateSubject: _updateSubject,
+              universityGpa: _universityGpa,
+              onUpdateUniversityGpa: _updateUniversityGpa,
               isDarkMode: widget.isDarkMode,
               onToggleThemeMode: widget.onToggleThemeMode,
             ),

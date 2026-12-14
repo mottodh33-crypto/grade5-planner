@@ -8,6 +8,7 @@ import '../models/exam_info.dart';
 import '../models/exam_session.dart';
 import '../models/study_log_entry.dart';
 import '../models/study_subject.dart';
+import '../models/university_gpa.dart';
 
 /// 기기 내 로컬 저장소(SharedPreferences) 전용 플래너·성적·공부 기록 저장소.
 class PlannerStorage {
@@ -26,6 +27,7 @@ class PlannerStorage {
   static const String dailyPlannerPagesKey = 'daily_planner_pages_v1';
   static const String csatSettingsKey = 'csat_settings_v1';
   static const String themeModeKey = 'theme_mode_v1';
+  static const String universityGpaKey = 'university_gpa_v1';
 
   static const String defaultSessionId = 'session_default';
 
@@ -291,5 +293,30 @@ class PlannerStorage {
   Future<void> saveIsDarkMode(bool isDark) async {
     final prefs = await _prefs();
     await prefs.setBool(themeModeKey, isDark);
+  }
+
+  Future<UniversityGpaData> loadUniversityGpa() async {
+    final prefs = await _prefs();
+    final raw = prefs.getString(universityGpaKey);
+    if (raw == null || raw.isEmpty) {
+      return const UniversityGpaData();
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        return UniversityGpaData.fromJson(decoded);
+      }
+      if (decoded is Map) {
+        return UniversityGpaData.fromJson(Map<String, dynamic>.from(decoded));
+      }
+    } catch (_) {
+      // 손상된 로컬 데이터가 있더라도 기본 학점 데이터로 복구한다.
+    }
+    return const UniversityGpaData();
+  }
+
+  Future<void> saveUniversityGpa(UniversityGpaData data) async {
+    final prefs = await _prefs();
+    await prefs.setString(universityGpaKey, jsonEncode(data.toJson()));
   }
 }

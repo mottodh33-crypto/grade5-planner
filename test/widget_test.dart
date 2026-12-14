@@ -10,6 +10,7 @@ import 'package:grade5_planner/models/exam_session.dart';
 import 'package:grade5_planner/models/grade_summary.dart';
 import 'package:grade5_planner/models/study_log_entry.dart';
 import 'package:grade5_planner/models/study_subject.dart';
+import 'package:grade5_planner/models/university_gpa.dart';
 import 'package:grade5_planner/services/dnd_service.dart';
 import 'package:grade5_planner/utils/focus_time_formatter.dart';
 import 'package:grade5_planner/utils/yearly_rgb_palette.dart';
@@ -2027,6 +2028,264 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('toggle_theme_button')));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  test('ExamSession.schoolYear 및 대학 1~4학년·전체 학점(4.5/4.3, 전공, P/NP, F) 집계를 검증한다', () {
+    // 1) ExamSession.schoolYear 직렬화 및 하위 호환 기본값(1학년)
+    final legacySession = ExamSession.fromJson(<String, dynamic>{
+      'id': 's_legacy',
+      'examInfo': <String, dynamic>{'title': '1학년 중간'},
+    });
+    expect(legacySession.schoolYear, 1);
+
+    final y3Session = ExamSession(
+      id: 's_y3',
+      examInfo: ExamInfo(title: '3학년 기말'),
+      schoolYear: 3,
+    );
+    expect(ExamSession.fromJson(y3Session.toJson()).schoolYear, 3);
+
+    // 2) 대학 학점: 전공 A+(3학점) + 교양 B+(3학점) + 교양 P(2학점) + 전공 F(1학점) + 교양 NP(1학점)
+    final courses = <UniversityCourse>[
+      UniversityCourse(
+        id: 'c1',
+        name: '자료구조',
+        year: 1,
+        semester: 1,
+        credits: 3,
+        grade: 'A+',
+        isMajor: true,
+      ),
+      UniversityCourse(
+        id: 'c2',
+        name: '글쓰기',
+        year: 2,
+        semester: 1,
+        credits: 3,
+        grade: 'B+',
+        isMajor: false,
+      ),
+      UniversityCourse(
+        id: 'c3',
+        name: '채플',
+        year: 2,
+        semester: 2,
+        credits: 2,
+        grade: 'P',
+        isMajor: false,
+      ),
+      UniversityCourse(
+        id: 'c4',
+        name: '미적분학',
+        year: 3,
+        semester: 1,
+        credits: 1,
+        grade: 'F',
+        isMajor: true,
+      ),
+      UniversityCourse(
+        id: 'c5',
+        name: '봉사활동',
+        year: 4,
+        semester: 1,
+        credits: 1,
+        grade: 'NP',
+        isMajor: false,
+      ),
+    ];
+
+    final gpaData45 = UniversityGpaData(
+      scale: GpaScale.scale45,
+      targetGraduationCredits: 130,
+      courses: courses,
+    );
+    final summary45 = gpaData45.overallSummary;
+    // 평점 분모: 3(A+ 4.5) + 3(B+ 3.5) + 1(F 0.0) = 7학점 -> (13.5 + 10.5 + 0) / 7 = 24 / 7 = 3.42857...
+    expect(summary45.gradedCredits, 7);
+    expect(summary45.overallGpa!, closeTo(24.0 / 7.0, 0.0001));
+    // 전공 평점 분모: 3(A+ 4.5) + 1(F 0.0) = 4학점 -> 13.5 / 4 = 3.375
+    expect(summary45.majorGpa!, closeTo(3.375, 0.0001));
+    // 취득 학점: F, NP 제외하고 P 포함 -> 3 + 3 + 2 = 8학점
+    expect(summary45.earnedCredits, 8);
+    expect(gpaData45.summaryForYear(1).overallGpa!, closeTo(4.5, 0.0001));
+    expect(gpaData45.summaryForYear(2).overallGpa!, closeTo(3.5, 0.0001));
+    expect(gpaData45.summaryForYear(2).earnedCredits, 5);
+
+    // 4.3 만점 스케일: (4.3*3 + 3.3*3 + 0) / 7 = 22.8 / 7 = 3.2571...
+    final gpaData43 = gpaData45.copyWith(scale: GpaScale.scale43);
+    expect(gpaData43.overallSummary.overallGpa!, closeTo(22.8 / 7.0, 0.0001));
+
+    // JSON 왕복 직렬화 검증
+    final decoded = UniversityGpaData.fromJson(gpaData43.toJson());
+    expect(decoded.scale, GpaScale.scale43);
+    expect(decoded.targetGraduationCredits, 130);
+    expect(decoded.courses.length, 5);
+    expect(decoded.courses[2].grade, 'P');
+  });
+
+  testWidgets('2번 탭 고등 1~3학년별 내신 계산기 및 대학 1~4학년·총 학점 계산기(4.5/4.3)를 360px 양 테마에서 검증한다',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
+    await tester.pumpAndSettle();
+
+    // 2번 탭 진입 (기본: 고등 내신 전체)
+    await tester.tap(find.text('5등급제 내신 계산기').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('hs_year_breakdown_card')), findsOneWidget);
+
+    // 2학년 탭 -> 빈 상태 -> '+ 2학년 시험 추가하기'로 '2학년 1학기 중간' 생성
+    await tester.tap(find.byKey(const Key('hs_year_tab_2')));
+    await tester.pumpAndSettle();
+    expect(find.text('2학년 시험이 아직 없어요'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('hs_create_year_session_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('new_session_title_field')),
+      '2학년 1학기 중간',
+    );
+    await tester.ensureVisible(find.byKey(const Key('create_session_submit_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('create_session_submit_button')));
+    await tester.pumpAndSettle();
+
+    // 첫 과목 추가 -> 석차 입력 -> 2학년 내신 및 1~3 전체 반영 확인
+    await tester.ensureVisible(find.byKey(const Key('calculator_empty_add_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('calculator_empty_add_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('subject_name_field')), '문학');
+    await tester.ensureVisible(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    final sessions = await PlannerStorage(preferences: prefs).loadSessions();
+    final litSubjectId = sessions.last.subjects.first.id;
+    await tester.ensureVisible(find.byKey(Key('my_rank_$litSubjectId')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(Key('total_students_$litSubjectId')), '200');
+    await tester.enterText(find.byKey(Key('my_rank_$litSubjectId')), '10');
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('hs_year_avg_2'))).data,
+      '1.00등급',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('hs_year_avg_all'))).data,
+      '1.00등급',
+    );
+
+    // 대학 학점 모드 전환
+    await tester.ensureVisible(find.byKey(const Key('calc_mode_university')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('calc_mode_university')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('uni_total_summary_card')), findsOneWidget);
+
+    // 1) 1학년 1학기 전공 3학점 A+
+    await tester.ensureVisible(find.byKey(const Key('uni_add_course_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('uni_add_course_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('uni_course_name_field')), '자료구조');
+    await tester.ensureVisible(find.byKey(const Key('uni_course_save_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('uni_course_save_button')));
+    await tester.pumpAndSettle();
+
+    // 2) 2학년 1학기 교양 3학점 B+
+    await tester.ensureVisible(find.byKey(const Key('uni_add_course_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('uni_add_course_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('uni_course_name_field')), '글쓰기');
+    await tester.ensureVisible(find.byKey(const Key('uni_form_year_2')));
+    await tester.tap(find.byKey(const Key('uni_form_year_2')));
+    await tester.ensureVisible(find.byKey(const Key('uni_form_grade_B+')));
+    await tester.tap(find.byKey(const Key('uni_form_grade_B+')));
+    await tester.ensureVisible(find.byKey(const Key('uni_form_major_toggle')));
+    await tester.tap(find.byKey(const Key('uni_form_major_toggle')));
+    await tester.ensureVisible(find.byKey(const Key('uni_course_save_button')));
+    await tester.tap(find.byKey(const Key('uni_course_save_button')));
+    await tester.pumpAndSettle();
+
+    // 3) 2학년 2학기 교양 2학점 P
+    await tester.ensureVisible(find.byKey(const Key('uni_add_course_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('uni_add_course_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('uni_course_name_field')), '사회봉사');
+    await tester.ensureVisible(find.byKey(const Key('uni_form_year_2')));
+    await tester.tap(find.byKey(const Key('uni_form_year_2')));
+    await tester.ensureVisible(find.byKey(const Key('uni_form_sem_2')));
+    await tester.tap(find.byKey(const Key('uni_form_sem_2')));
+    await tester.ensureVisible(find.byKey(const Key('uni_form_credit_2')));
+    await tester.tap(find.byKey(const Key('uni_form_credit_2')));
+    await tester.ensureVisible(find.byKey(const Key('uni_form_grade_P')));
+    await tester.tap(find.byKey(const Key('uni_form_grade_P')));
+    await tester.ensureVisible(find.byKey(const Key('uni_form_major_toggle')));
+    await tester.tap(find.byKey(const Key('uni_form_major_toggle')));
+    await tester.ensureVisible(find.byKey(const Key('uni_course_save_button')));
+    await tester.tap(find.byKey(const Key('uni_course_save_button')));
+    await tester.pumpAndSettle();
+
+    // 총 평점 (4.5 + 3.5) / 2 = 4.00, 전공 평점 = 4.50, 취득 학점 = 8 / 130학점
+    await tester.ensureVisible(find.byKey(const Key('uni_total_gpa')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const Key('uni_total_gpa'))).data, '4.00');
+    expect(tester.widget<Text>(find.byKey(const Key('uni_major_gpa'))).data, '4.50');
+    expect(
+      tester.widget<Text>(find.byKey(const Key('uni_total_credits'))).data,
+      contains('8 / 130'),
+    );
+
+    // 4.3 만점 전환 -> (4.3 + 3.3) / 2 = 3.80
+    await tester.ensureVisible(find.byKey(const Key('uni_scale_43')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('uni_scale_43')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const Key('uni_total_gpa'))).data, '3.80');
+    expect(tester.widget<Text>(find.byKey(const Key('uni_major_gpa'))).data, '4.30');
+
+    // 학년별 탭 전환 확인
+    await tester.ensureVisible(find.byKey(const Key('uni_year_tab_2')));
+    await tester.tap(find.byKey(const Key('uni_year_tab_2')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('uni_selected_year_gpa')), findsOneWidget);
+    expect(find.text('자료구조'), findsNothing);
+    expect(find.text('글쓰기'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('uni_year_tab_all')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('uni_all_years_breakdown_card')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 라이트 모드 무오버플로우 확인
+    await tester.tap(find.byTooltip('라이트 모드로 전환'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // 재시작 후 대학 학점 로컬 저장 유지 확인
+    await tester.pumpWidget(
+      Grade5PlannerApp(key: UniqueKey(), enableMobileAds: false),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('5등급제 내신 계산기').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('calc_mode_university')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const Key('uni_total_gpa'))).data, '3.80');
     expect(tester.takeException(), isNull);
   });
 }
