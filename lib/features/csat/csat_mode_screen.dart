@@ -11,7 +11,13 @@ import '../../theme/app_tokens.dart';
 import '../../utils/focus_time_formatter.dart';
 import '../../widgets/flat_card.dart';
 import '../../widgets/progress_bar.dart';
+import '../../widgets/segmented_pill_bar.dart';
 import 'csat_timer_screen.dart';
+
+enum _ExamTimerMode {
+  preset,
+  manual,
+}
 
 /// 26종 시험 대비모드 화면: 시험 유형 선택, D-Day, 방해금지 자동 전환, 공식·직접 추가 시간표 타이머.
 class CsatModeScreen extends StatefulWidget {
@@ -50,6 +56,13 @@ class _CsatModeScreenState extends State<CsatModeScreen>
 
   late CsatSettings _settings;
   DndAvailability _dndAvailability = DndAvailability.unsupported;
+  _ExamTimerMode _mode = _ExamTimerMode.preset;
+
+  // 수동 즉석 타이머 상태
+  final TextEditingController _manualSubjectController = TextEditingController();
+  final TextEditingController _manualMinutesController =
+      TextEditingController(text: '50');
+  int _manualWarningMinutes = 5;
 
   DateTime _now() => (widget.clock ?? DateTime.now)();
 
@@ -63,6 +76,8 @@ class _CsatModeScreenState extends State<CsatModeScreen>
 
   @override
   void dispose() {
+    _manualSubjectController.dispose();
+    _manualMinutesController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -191,6 +206,100 @@ class _CsatModeScreenState extends State<CsatModeScreen>
     );
   }
 
+  Future<void> _addManualPeriod() async {
+    HapticFeedback.lightImpact();
+    final created = await showModalBottomSheet<CsatPeriod>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const _CustomPeriodSheet(examName: '수동 시간표'),
+    );
+    if (created == null || !mounted) return;
+    await _saveSettings(
+      _settings.addCustomPeriod(CsatSettings.manualPresetId, created),
+    );
+  }
+
+  Future<void> _deleteManualPeriod(CsatPeriod period) async {
+    HapticFeedback.lightImpact();
+    await _saveSettings(
+      _settings.deleteCustomPeriod(CsatSettings.manualPresetId, period.id),
+    );
+  }
+
+  Future<void> _startPeriodSequence(
+    List<CsatPeriod> periods, {
+    required String examTitle,
+  }) async {
+    if (periods.isEmpty) return;
+    if (periods.length == 1) {
+      await _startPeriodTimer(periods.first);
+      return;
+    }
+    HapticFeedback.lightImpact();
+    final sequence = periods
+        .map(
+          (p) => (
+            period: p,
+            durationMinutes: _settings.durationMinutesFor(p),
+          ),
+        )
+        .toList(growable: false);
+
+    await Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => CsatTimerScreen(
+          period: sequence.first.period,
+          durationMinutes: sequence.first.durationMinutes,
+          autoDndEnabled: _settings.autoDndEnabled,
+          dndService: widget.dndService,
+          clock: widget.clock,
+          examTitle: examTitle,
+          periodSequence: sequence,
+          onSaveSession: (elapsedSeconds) async {
+            await widget.onSaveCsatSession(
+              sequence.first.period,
+              elapsedSeconds,
+            );
+          },
+          onSavePeriodInSequence: (period, elapsedSeconds) async {
+            await widget.onSaveCsatSession(period, elapsedSeconds);
+            final todayKey = focusDateKey(_now());
+            if (mounted) {
+              setState(() {
+                _settings = _settings.markCompleted(todayKey, period.id);
+              });
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _startQuickManualTimer() async {
+    final parsed = int.tryParse(_manualMinutesController.text.trim());
+    final minutes = (parsed ?? 50).clamp(1, 300);
+    final subjectName = _manualSubjectController.text.trim().isEmpty
+        ? '수동 집중'
+        : _manualSubjectController.text.trim();
+    final quickPeriod = CsatPeriod(
+      id: 'manual_quick_${DateTime.now().microsecondsSinceEpoch}',
+      periodLabel: '수동',
+      subjectName: subjectName,
+      startHour: 9,
+      startMinute: 0,
+      endHour: (9 + minutes ~/ 60).clamp(9, 23),
+      endMinute: minutes % 60,
+      durationMinutes: minutes,
+      warningBeforeMinutes: _manualWarningMinutes,
+      detailNote: _manualWarningMinutes > 0
+          ? '직접 설정 $minutes분 · $_manualWarningMinutes분 전 예비령'
+          : '직접 설정 $minutes분',
+      isCustom: true,
+    );
+    await _startPeriodTimer(quickPeriod);
+  }
+
   Future<void> _startPeriodTimer(CsatPeriod period) async {
     HapticFeedback.lightImpact();
     final durationMinutes = _settings.durationMinutesFor(period);
@@ -242,11 +351,18 @@ class _CsatModeScreenState extends State<CsatModeScreen>
         _settings.completedCountOn(todayKey, preset: activePreset);
     final todayProgress =
         allPeriods.isEmpty ? 0.0 : completedToday / allPeriods.length;
+    final totalAutoMinutes = _settings.totalDurationMinutesFor(allPeriods);
+    final manualPeriods = _settings.manualPeriods;
+    final totalManualMinutes = _settings.totalDurationMinutesFor(manualPeriods);
 
     return Scaffold(
       backgroundColor: palette.background,
       appBar: AppBar(
-        title: Text('${activePreset.name} 대비모드'),
+        title: Text(
+          _mode == _ExamTimerMode.preset
+              ? '${activePreset.name} 대비모드'
+              : '수동 시험 타이머',
+        ),
       ),
       body: SingleChildScrollView(
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -262,13 +378,66 @@ class _CsatModeScreenState extends State<CsatModeScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                _ExamPresetSelectorCard(
-                  activePreset: activePreset,
-                  quickPresets: _quickPresets,
-                  onSelectPreset: _selectPreset,
-                  onOpenPicker: _openPresetPicker,
+                SegmentedPillBar<_ExamTimerMode>(
+                  items: const <({
+                    Key? key,
+                    String label,
+                    _ExamTimerMode value,
+                  })>[
+                    (
+                      key: Key('csat_mode_preset'),
+                      label: '26종 시험 자동',
+                      value: _ExamTimerMode.preset,
+                    ),
+                    (
+                      key: Key('csat_mode_manual'),
+                      label: '수동 타이머',
+                      value: _ExamTimerMode.manual,
+                    ),
+                  ],
+                  selectedValue: _mode,
+                  onChanged: (next) => setState(() => _mode = next),
                 ),
                 const SizedBox(height: AppSpacing.elementGap),
+                if (_mode == _ExamTimerMode.manual) ...<Widget>[
+                  _ManualTimerSection(
+                    subjectController: _manualSubjectController,
+                    minutesController: _manualMinutesController,
+                    warningMinutes: _manualWarningMinutes,
+                    onSelectWarning: (w) =>
+                        setState(() => _manualWarningMinutes = w),
+                    onSelectMinutes: (m) => setState(
+                      () => _manualMinutesController.text = m.toString(),
+                    ),
+                    onStartQuick: _startQuickManualTimer,
+                    manualPeriods: manualPeriods,
+                    totalManualMinutes: totalManualMinutes,
+                    settings: _settings,
+                    todayKey: todayKey,
+                    onAddManualPeriod: _addManualPeriod,
+                    onStartSequence: () => _startPeriodSequence(
+                      manualPeriods,
+                      examTitle: '수동 시험 시간표',
+                    ),
+                    onEditDuration: _editPeriodDuration,
+                    onStartPeriod: _startPeriodTimer,
+                    onDeletePeriod: _deleteManualPeriod,
+                  ),
+                  const SizedBox(height: AppSpacing.elementGap),
+                  _CsatDndSettingsCard(
+                    autoDndEnabled: _settings.autoDndEnabled,
+                    availability: _dndAvailability,
+                    onToggle: _toggleAutoDnd,
+                    onOpenSettings: _openDndSettings,
+                  ),
+                ] else ...<Widget>[
+                  _ExamPresetSelectorCard(
+                    activePreset: activePreset,
+                    quickPresets: _quickPresets,
+                    onSelectPreset: _selectPreset,
+                    onOpenPicker: _openPresetPicker,
+                  ),
+                  const SizedBox(height: AppSpacing.elementGap),
                 FlatCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -419,9 +588,26 @@ class _CsatModeScreenState extends State<CsatModeScreen>
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '시험 유형을 선택하면 공식 시간이 자동 설정되며, 과목·시간을 직접 추가하거나 조정할 수 있어요.',
+                  '시험을 선택하면 1교시부터 마지막 교시까지 자동 연속 또는 개별 타이머로 실행할 수 있어요.',
                   style: AppTextStyles.caption(context),
                 ),
+                if (allPeriods.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: AppSpacing.elementGap),
+                  FilledButton.icon(
+                    key: const Key('csat_start_full_exam_button'),
+                    onPressed: () => _startPeriodSequence(
+                      allPeriods,
+                      examTitle: activePreset.name,
+                    ),
+                    icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '1교시~${allPeriods.length}교시 자동 연속 시작 (총 $totalAutoMinutes분)',
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.elementGap),
                 for (var i = 0; i < allPeriods.length; i++) ...<Widget>[
                   if (i > 0) const SizedBox(height: AppSpacing.elementGap),
@@ -478,6 +664,7 @@ class _CsatModeScreenState extends State<CsatModeScreen>
                       ),
                     ),
                   ],
+                ],
                 ],
               ],
             ),
@@ -1404,20 +1591,13 @@ class _PresetChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     return Material(
-      color: selected ? palette.primaryTint : palette.background,
+      color: selected ? palette.primaryTint : palette.surfaceElevated,
       borderRadius: BorderRadius.circular(AppRadius.pill),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadius.pill),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadius.pill),
-            border: Border.all(
-              color: selected ? palette.primary : palette.border,
-              width: 1,
-            ),
-          ),
           child: Text(
             label,
             style: AppTextStyles.caption(context).copyWith(
@@ -1427,6 +1607,184 @@ class _PresetChip extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ManualTimerSection extends StatelessWidget {
+  const _ManualTimerSection({
+    required this.subjectController,
+    required this.minutesController,
+    required this.warningMinutes,
+    required this.onSelectWarning,
+    required this.onSelectMinutes,
+    required this.onStartQuick,
+    required this.manualPeriods,
+    required this.totalManualMinutes,
+    required this.settings,
+    required this.todayKey,
+    required this.onAddManualPeriod,
+    required this.onStartSequence,
+    required this.onEditDuration,
+    required this.onStartPeriod,
+    required this.onDeletePeriod,
+  });
+
+  static const List<int> _quickMinutes = <int>[25, 50, 60, 80, 100, 120];
+  static const List<int> _warningOptions = <int>[0, 5, 10];
+
+  final TextEditingController subjectController;
+  final TextEditingController minutesController;
+  final int warningMinutes;
+  final ValueChanged<int> onSelectWarning;
+  final ValueChanged<int> onSelectMinutes;
+  final VoidCallback onStartQuick;
+  final List<CsatPeriod> manualPeriods;
+  final int totalManualMinutes;
+  final CsatSettings settings;
+  final String todayKey;
+  final VoidCallback onAddManualPeriod;
+  final VoidCallback onStartSequence;
+  final ValueChanged<CsatPeriod> onEditDuration;
+  final ValueChanged<CsatPeriod> onStartPeriod;
+  final ValueChanged<CsatPeriod> onDeletePeriod;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final currentMin = int.tryParse(minutesController.text.trim());
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        FlatCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text('즉석 수동 타이머', style: AppTextStyles.title(context)),
+              const SizedBox(height: 4),
+              Text(
+                '원하는 과목과 시간을 직접 정해 바로 실전 카운트다운을 시작하세요.',
+                style: AppTextStyles.caption(context),
+              ),
+              const SizedBox(height: AppSpacing.sectionGap),
+              TextField(
+                key: const Key('manual_quick_subject_field'),
+                controller: subjectController,
+                decoration: const InputDecoration(
+                  labelText: '과목명 (선택)',
+                  hintText: '예: 모의고사 1회, 기출 하프',
+                ),
+              ),
+              const SizedBox(height: AppSpacing.elementGap),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: <Widget>[
+                  for (final m in _quickMinutes)
+                    _PresetChip(
+                      key: Key('manual_quick_min_$m'),
+                      label: '$m분',
+                      selected: currentMin == m,
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        onSelectMinutes(m);
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.elementGap),
+              TextField(
+                key: const Key('manual_quick_minutes_field'),
+                controller: minutesController,
+                keyboardType: TextInputType.number,
+                inputFormatters: <TextInputFormatter>[
+                  FilteringTextInputFormatter.digitsOnly,
+                ],
+                decoration: const InputDecoration(
+                  labelText: '직접 시간 입력 (1 ~ 300분)',
+                ),
+              ),
+              const SizedBox(height: AppSpacing.elementGap),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: <Widget>[
+                  for (final w in _warningOptions)
+                    _PresetChip(
+                      label: w == 0 ? '예비령 없음' : '$w분 전 예비령',
+                      selected: warningMinutes == w,
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        onSelectWarning(w);
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sectionGap),
+              FilledButton.icon(
+                key: const Key('manual_quick_start_button'),
+                onPressed: onStartQuick,
+                icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                label: const Text('수동 타이머 바로 시작'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sectionGap),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                '내 수동 시간표 (${manualPeriods.length})',
+                style: AppTextStyles.title(context),
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilledButton(
+              key: const Key('manual_add_period_button'),
+              onPressed: onAddManualPeriod,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+              ),
+              child: const Text('+ 수동 교시 추가'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        if (manualPeriods.isNotEmpty) ...<Widget>[
+          FilledButton.icon(
+            key: const Key('manual_start_sequence_button'),
+            onPressed: onStartSequence,
+            icon: const Icon(Icons.playlist_play_rounded, size: 20),
+            label: Text(
+              '1~${manualPeriods.length}교시 자동 연속 시작 (총 $totalManualMinutes분)',
+            ),
+          ),
+          const SizedBox(height: AppSpacing.elementGap),
+          for (var i = 0; i < manualPeriods.length; i++) ...<Widget>[
+            if (i > 0) const SizedBox(height: AppSpacing.elementGap),
+            _CsatPeriodCard(
+              period: manualPeriods[i],
+              effectiveMinutes: settings.durationMinutesFor(manualPeriods[i]),
+              completedToday:
+                  settings.isCompletedOn(todayKey, manualPeriods[i].id),
+              onEditDuration: () => onEditDuration(manualPeriods[i]),
+              onStartTimer: () => onStartPeriod(manualPeriods[i]),
+              onDeleteCustom: () => onDeletePeriod(manualPeriods[i]),
+            ),
+          ],
+        ] else
+          FlatCard(
+            child: Text(
+              '내가 원하는 교시들을 추가하면 1교시부터 마지막 교시까지 자동으로 이어서 타이머가 실행됩니다.',
+              style: AppTextStyles.body(context).copyWith(
+                color: palette.textSecondary,
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

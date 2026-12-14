@@ -10,6 +10,7 @@ import '../../../theme/app_text_styles.dart';
 import '../../../theme/app_tokens.dart';
 import '../../../widgets/exam_session_bar.dart';
 import '../../../widgets/flat_card.dart';
+import '../../../widgets/segmented_pill_bar.dart';
 import '../planner/widgets/subject_form_sheet.dart';
 import 'widgets/grade_summary_card.dart';
 import 'widgets/subject_grade_card.dart';
@@ -172,36 +173,25 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: _ModeTabButton(
-                              key: const Key('calc_mode_high_school'),
-                              label: '고등 내신 (1~3학년)',
-                              selected: _mode == _CalculatorMode.highSchool,
-                              onTap: () {
-                                HapticFeedback.lightImpact();
-                                setState(
-                                  () => _mode = _CalculatorMode.highSchool,
-                                );
-                              },
-                            ),
+                      SegmentedPillBar<_CalculatorMode>(
+                        items: const <({
+                          Key? key,
+                          String label,
+                          _CalculatorMode value,
+                        })>[
+                          (
+                            key: Key('calc_mode_high_school'),
+                            label: '고등 내신 (1~3학년)',
+                            value: _CalculatorMode.highSchool,
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: _ModeTabButton(
-                              key: const Key('calc_mode_university'),
-                              label: '대학 학점 (1~4학년)',
-                              selected: _mode == _CalculatorMode.university,
-                              onTap: () {
-                                HapticFeedback.lightImpact();
-                                setState(
-                                  () => _mode = _CalculatorMode.university,
-                                );
-                              },
-                            ),
+                          (
+                            key: Key('calc_mode_university'),
+                            label: '대학 학점 (1~4학년)',
+                            value: _CalculatorMode.university,
                           ),
                         ],
+                        selectedValue: _mode,
+                        onChanged: (next) => setState(() => _mode = next),
                       ),
                       const SizedBox(height: AppSpacing.elementGap),
                       if (_mode == _CalculatorMode.university) ...<Widget>[
@@ -434,59 +424,6 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
   }
 }
 
-class _ModeTabButton extends StatelessWidget {
-  const _ModeTabButton({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
-    return Material(
-      color: selected ? palette.primary : palette.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.control),
-        side: BorderSide(
-          color: selected ? palette.primary : palette.border,
-          width: 1,
-        ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: SizedBox(
-          height: 40,
-          child: Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  style: AppTextStyles.bodySemiBold(context).copyWith(
-                    fontSize: 13,
-                    color: selected
-                        ? palette.onPrimary
-                        : palette.textSecondary,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _HsYearTabButton extends StatelessWidget {
   const _HsYearTabButton({
     super.key,
@@ -504,17 +441,12 @@ class _HsYearTabButton extends StatelessWidget {
     final palette = AppPalette.of(context);
     return Expanded(
       child: Material(
-        color: selected ? palette.primaryTint : palette.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.control),
-          side: BorderSide(
-            color: selected ? palette.primary : palette.border,
-            width: 1,
-          ),
-        ),
+        color: selected ? palette.primaryTint : palette.surfaceElevated,
+        borderRadius: BorderRadius.circular(11),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
+          borderRadius: BorderRadius.circular(11),
           child: SizedBox(
             height: 36,
             child: Center(

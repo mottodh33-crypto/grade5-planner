@@ -13,7 +13,7 @@ import '../../utils/focus_time_formatter.dart';
 import '../../widgets/flat_card.dart';
 import '../../widgets/progress_bar.dart';
 
-/// 공식 수능 교시별 카운트다운, 고사실 가상 시계, 예비령 알림,
+/// 공식 시험 교시별 카운트다운, 1교시→마지막교시 자동 연속 실행, 고사실 가상 시계, 예비령 알림,
 /// 방해금지 모드(DND) 자동 제어 및 앱 이탈 자동 일시정지를 지원하는 전체 화면 시험 타이머.
 class CsatTimerScreen extends StatefulWidget {
   const CsatTimerScreen({
@@ -24,6 +24,10 @@ class CsatTimerScreen extends StatefulWidget {
     required this.onSaveSession,
     this.dndService,
     this.clock,
+    this.examTitle,
+    this.periodSequence,
+    this.initialSequenceIndex = 0,
+    this.onSavePeriodInSequence,
   });
 
   final CsatPeriod period;
@@ -32,6 +36,11 @@ class CsatTimerScreen extends StatefulWidget {
   final Future<void> Function(int elapsedSeconds) onSaveSession;
   final DndService? dndService;
   final DateTime Function()? clock;
+  final String? examTitle;
+  final List<({CsatPeriod period, int durationMinutes})>? periodSequence;
+  final int initialSequenceIndex;
+  final Future<void> Function(CsatPeriod period, int elapsedSeconds)?
+      onSavePeriodInSequence;
 
   @override
   State<CsatTimerScreen> createState() => _CsatTimerScreenState();
@@ -40,6 +49,7 @@ class CsatTimerScreen extends StatefulWidget {
 class _CsatTimerScreenState extends State<CsatTimerScreen>
     with WidgetsBindingObserver {
   Timer? _uiTicker;
+  Timer? _transitionTicker;
   Duration _accumulated = Duration.zero;
   DateTime? _runningStartedAt;
   bool _wasAutoPausedOnExit = false;
@@ -48,21 +58,46 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
   bool _warningVibrated = false;
   bool _isFinished = false;
   bool _isSaving = false;
+  bool _isInTransition = false;
+  int _transitionSecondsLeft = 10;
+  late int _currentIndex;
 
   DndAvailability _dndAvailability = DndAvailability.unsupported;
   bool _dndActive = false;
 
   DndService get _dnd => widget.dndService ?? const PlatformDndService();
 
-  int get _effectiveMinutes => widget.durationMinutes > 0
-      ? widget.durationMinutes
-      : widget.period.durationMinutes;
+  bool get _hasSequence =>
+      widget.periodSequence != null && widget.periodSequence!.length > 1;
+
+  List<({CsatPeriod period, int durationMinutes})> get _sequence =>
+      widget.periodSequence ??
+      <({CsatPeriod period, int durationMinutes})>[
+        (period: widget.period, durationMinutes: widget.durationMinutes),
+      ];
+
+  bool get _isLastInSequence =>
+      !_hasSequence || _currentIndex >= _sequence.length - 1;
+
+  CsatPeriod get _activePeriod =>
+      _hasSequence ? _sequence[_currentIndex].period : widget.period;
+
+  int get _effectiveMinutes {
+    if (_hasSequence) {
+      final mins = _sequence[_currentIndex].durationMinutes;
+      return mins > 0 ? mins : _activePeriod.durationMinutes;
+    }
+    return widget.durationMinutes > 0
+        ? widget.durationMinutes
+        : widget.period.durationMinutes;
+  }
 
   int get _totalSeconds => _effectiveMinutes * 60;
 
   DateTime _now() => (widget.clock ?? DateTime.now)();
 
-  bool get _isRunning => _runningStartedAt != null && !_isFinished;
+  bool get _isRunning =>
+      _runningStartedAt != null && !_isFinished && !_isInTransition;
 
   Duration get _currentElapsed {
     final started = _runningStartedAt;
@@ -79,6 +114,9 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
   @override
   void initState() {
     super.initState();
+    _currentIndex = _hasSequence
+        ? widget.initialSequenceIndex.clamp(0, _sequence.length - 1)
+        : 0;
     WidgetsBinding.instance.addObserver(this);
     _runningStartedAt = _now();
     _uiTicker = Timer.periodic(const Duration(milliseconds: 250), (_) {
@@ -92,6 +130,7 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
   @override
   void dispose() {
     _uiTicker?.cancel();
+    _transitionTicker?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     if (_dndActive) {
       _dndActive = false;
@@ -105,24 +144,126 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
     final remainingSec = _totalSeconds - elapsedSec;
 
     if (remainingSec <= 0) {
-      if (!_isFinished) {
-        _accumulated = Duration(seconds: _totalSeconds);
-        _runningStartedAt = null;
-        _isFinished = true;
+      _accumulated = Duration(seconds: _totalSeconds);
+      _runningStartedAt = null;
+      HapticFeedback.heavyImpact();
+      if (_dndActive) {
         _dndActive = false;
-        HapticFeedback.heavyImpact();
         unawaited(_dnd.restoreDnd());
+      }
+      if (!_isLastInSequence) {
+        unawaited(_completeCurrentAndEnterTransition(_totalSeconds));
+      } else {
+        _isFinished = true;
       }
       return;
     }
 
-    final warningSec = widget.period.warningBeforeMinutes * 60;
+    final warningSec = _activePeriod.warningBeforeMinutes * 60;
     if (warningSec > 0 &&
         _totalSeconds > warningSec &&
         remainingSec <= warningSec &&
         !_warningVibrated) {
       _warningVibrated = true;
       HapticFeedback.heavyImpact();
+    }
+  }
+
+  Future<void> _savePeriodRecord(CsatPeriod period, int seconds) async {
+    if (widget.onSavePeriodInSequence != null) {
+      await widget.onSavePeriodInSequence!(period, seconds);
+    } else {
+      await widget.onSaveSession(seconds);
+    }
+  }
+
+  Future<void> _completeCurrentAndEnterTransition(int elapsedSeconds) async {
+    if (_isInTransition || _isSaving) return;
+    final completedPeriod = _activePeriod;
+    if (elapsedSeconds > 0) {
+      await _savePeriodRecord(completedPeriod, elapsedSeconds);
+    }
+    if (!mounted) return;
+    _transitionTicker?.cancel();
+    setState(() {
+      _isInTransition = true;
+      _transitionSecondsLeft = 10;
+    });
+    _transitionTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || !_isInTransition) return;
+      if (_transitionSecondsLeft <= 1) {
+        _advanceToNextPeriod();
+      } else {
+        setState(() {
+          _transitionSecondsLeft -= 1;
+        });
+      }
+    });
+  }
+
+  Future<void> _skipToNextPeriod() async {
+    if (_isSaving || _isLastInSequence || _isInTransition) return;
+    HapticFeedback.lightImpact();
+    final elapsedSec = _currentElapsed.inSeconds;
+    final shouldRestoreDnd = _dndActive;
+    setState(() {
+      _accumulated = _currentElapsed;
+      _runningStartedAt = null;
+      _dndActive = false;
+    });
+    if (shouldRestoreDnd) {
+      unawaited(_dnd.restoreDnd());
+    }
+    await _completeCurrentAndEnterTransition(elapsedSec);
+  }
+
+  void _advanceToNextPeriod() {
+    if (!mounted || _isLastInSequence) return;
+    _transitionTicker?.cancel();
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _currentIndex += 1;
+      _accumulated = Duration.zero;
+      _runningStartedAt = _now();
+      _warningVibrated = false;
+      _isFinished = false;
+      _isInTransition = false;
+      _showAutoPausedBanner = false;
+      _zeroSecondHint = false;
+    });
+    unawaited(_syncDnd(refreshAvailability: true));
+  }
+
+  Future<void> _finishSequenceDuringTransition() async {
+    _transitionTicker?.cancel();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return AlertDialog(
+          contentPadding: const EdgeInsets.all(AppSpacing.cardPadding),
+          title: Text('연속 시험 기록 완료', style: AppTextStyles.title(dialogContext)),
+          content: Text(
+            '${widget.examTitle ?? ''} ${_currentIndex + 1}교시까지 응시 기록을 저장했어요.',
+            key: const Key('csat_complete_message'),
+            style: AppTextStyles.body(dialogContext),
+          ),
+          actions: <Widget>[
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: const Key('csat_complete_confirm_button'),
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('확인'),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    if (mounted) {
+      Navigator.of(context).pop();
     }
   }
 
@@ -225,7 +366,7 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
       unawaited(_dnd.restoreDnd());
     }
 
-    await widget.onSaveSession(elapsedSeconds);
+    await _savePeriodRecord(_activePeriod, elapsedSeconds);
     if (!mounted) return;
 
     await showDialog<void>(
@@ -234,9 +375,12 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
       builder: (dialogContext) {
         return AlertDialog(
           contentPadding: const EdgeInsets.all(AppSpacing.cardPadding),
-          title: Text('수능 실전 기록 저장 완료', style: AppTextStyles.title(dialogContext)),
+          title: Text(
+            _hasSequence ? '전체 시험 실전 기록 완료' : '실전 기록 저장 완료',
+            style: AppTextStyles.title(dialogContext),
+          ),
           content: Text(
-            '${widget.period.periodLabel} ${widget.period.subjectName} ${formatFocusKoreanDuration(elapsedSeconds)} 응시 완료!',
+            '${_activePeriod.periodLabel} ${_activePeriod.subjectName} ${formatFocusKoreanDuration(elapsedSeconds)} 응시 완료!',
             key: const Key('csat_complete_message'),
             style: AppTextStyles.tabular(AppTextStyles.body(dialogContext)),
           ),
@@ -331,8 +475,9 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
     final elapsed = _currentElapsed;
     final elapsedSeconds = elapsed.inSeconds;
     final remainingSeconds = math.max(0, _totalSeconds - elapsedSeconds);
-    final warningSeconds = widget.period.warningBeforeMinutes * 60;
+    final warningSeconds = _activePeriod.warningBeforeMinutes * 60;
     final showWarningBanner = !_isFinished &&
+        !_isInTransition &&
         warningSeconds > 0 &&
         _totalSeconds > warningSeconds &&
         remainingSeconds > 0 &&
@@ -342,13 +487,19 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
         : (elapsedSeconds / _totalSeconds).clamp(0.0, 1.0);
 
     final String statusLabel;
-    if (_isFinished) {
+    if (_isInTransition) {
+      statusLabel = '다음 교시 대기';
+    } else if (_isFinished) {
       statusLabel = '시험 종료';
     } else if (_isRunning) {
       statusLabel = '실전 응시 중';
     } else {
       statusLabel = '일시정지됨';
     }
+
+    final nextItem = (!_isLastInSequence && _hasSequence)
+        ? _sequence[_currentIndex + 1]
+        : null;
 
     return PopScope(
       canPop: false,
@@ -382,14 +533,14 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: <Widget>[
                                   Text(
-                                    '${widget.period.periodLabel} · ${widget.period.subjectName}',
+                                    '${_activePeriod.periodLabel} · ${_activePeriod.subjectName}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: AppTextStyles.title(context),
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    '${widget.period.timeRangeLabel} · $_effectiveMinutes분 타이머',
+                                    '${_activePeriod.timeRangeLabel} · $_effectiveMinutes분 타이머',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: AppTextStyles.tabular(
@@ -416,6 +567,58 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
                           ],
                         ),
                         const SizedBox(height: AppSpacing.elementGap),
+                        if (_hasSequence) ...<Widget>[
+                          Container(
+                            key: const Key('csat_sequence_progress_bar'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.surface,
+                              borderRadius:
+                                  BorderRadius.circular(AppRadius.control),
+                            ),
+                            child: Row(
+                              children: <Widget>[
+                                Text(
+                                  '${_currentIndex + 1} / ${_sequence.length} 교시',
+                                  style: AppTextStyles.tabular(
+                                    AppTextStyles.caption(context).copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.primary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Row(
+                                    children: <Widget>[
+                                      for (var i = 0;
+                                          i < _sequence.length;
+                                          i++) ...<Widget>[
+                                        if (i > 0) const SizedBox(width: 4),
+                                        Expanded(
+                                          child: Container(
+                                            height: 5,
+                                            decoration: BoxDecoration(
+                                              color: i <= _currentIndex
+                                                  ? palette.primary
+                                                  : palette.border,
+                                              borderRadius:
+                                                  BorderRadius.circular(3),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.elementGap),
+                        ],
                         _CsatDndBanner(
                           availability: _dndAvailability,
                           autoDndEnabled: widget.autoDndEnabled,
@@ -446,10 +649,9 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
                                 ),
                                 const SizedBox(width: AppSpacing.elementGap),
                                 Expanded(
-                                  child: Text(
-                                    '예비령 · 종료 ${widget.period.warningBeforeMinutes}분 전입니다. OMR 마킹을 점검하세요.',
-                                    style:
-                                        AppTextStyles.caption(context).copyWith(
+                                child: Text(
+                                  '예비령 · 종료 ${_activePeriod.warningBeforeMinutes}분 전입니다. OMR 마킹을 점검하세요.',
+                                  style: AppTextStyles.caption(context).copyWith(
                                       color: palette.textPrimary,
                                       fontWeight: FontWeight.w600,
                                     ),
@@ -542,11 +744,64 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
                         padding: const EdgeInsets.all(
                           AppSpacing.screenHorizontal,
                         ),
-                        child: FlatCard(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.cardPadding,
-                            vertical: 28,
-                          ),
+                        child: _isInTransition && nextItem != null
+                            ? FlatCard(
+                                key: const Key('csat_transition_banner'),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpacing.cardPadding,
+                                  vertical: 28,
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    Text(
+                                      '${_activePeriod.periodLabel} ${_activePeriod.subjectName} 완료',
+                                      textAlign: TextAlign.center,
+                                      style: AppTextStyles.title(context),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      '다음: ${nextItem.period.periodLabel} ${nextItem.period.subjectName} (${nextItem.durationMinutes}분)',
+                                      textAlign: TextAlign.center,
+                                      style: AppTextStyles.bodySemiBold(context)
+                                          .copyWith(color: palette.primary),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    Text(
+                                      '$_transitionSecondsLeft초 후 자동 시작',
+                                      style: AppTextStyles.tabular(
+                                        AppTextStyles.displayNumeric(context)
+                                            .copyWith(fontSize: 30),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 20),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: FilledButton(
+                                        key: const Key(
+                                          'csat_start_next_period_button',
+                                        ),
+                                        onPressed: _advanceToNextPeriod,
+                                        child: const Text('다음 교시 바로 시작'),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: OutlinedButton(
+                                        onPressed:
+                                            _finishSequenceDuringTransition,
+                                        child: const Text('여기서 시험 종료'),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : FlatCard(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpacing.cardPadding,
+                                  vertical: 28,
+                                ),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
@@ -595,7 +850,7 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
                                       ),
                                     ),
                                     child: Text(
-                                      '수능 시계 ${widget.period.virtualClockLabel(elapsed, effectiveMinutes: _effectiveMinutes)}',
+                                      '수능 시계 ${_activePeriod.virtualClockLabel(elapsed, effectiveMinutes: _effectiveMinutes)}',
                                       key: const Key('csat_virtual_clock'),
                                       style: AppTextStyles.tabular(
                                         AppTextStyles.caption(context).copyWith(
@@ -650,51 +905,74 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
                       ),
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.screenHorizontal,
-                      AppSpacing.elementGap,
-                      AppSpacing.screenHorizontal,
-                      20,
-                    ),
-                    child: Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: OutlinedButton(
-                            key: const Key('csat_pause_resume_button'),
-                            onPressed: (_isSaving || _isFinished)
-                                ? null
-                                : _togglePauseResume,
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(0, 52),
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 8),
+                  if (!_isInTransition)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.screenHorizontal,
+                        AppSpacing.elementGap,
+                        AppSpacing.screenHorizontal,
+                        20,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          if (_hasSequence && !_isLastInSequence) ...<Widget>[
+                            OutlinedButton(
+                              key: const Key('csat_skip_to_next_button'),
+                              onPressed: _isSaving ? null : _skipToNextPeriod,
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 44),
+                              ),
+                              child: Text(
+                                '다음 교시로 (${nextItem?.period.periodLabel ?? ''} ${nextItem?.period.subjectName ?? ''})',
+                              ),
                             ),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(_isRunning ? '일시정지' : '재개'),
-                            ),
+                            const SizedBox(height: 8),
+                          ],
+                          Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: OutlinedButton(
+                                  key: const Key('csat_pause_resume_button'),
+                                  onPressed: (_isSaving || _isFinished)
+                                      ? null
+                                      : _togglePauseResume,
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(0, 52),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                  ),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(_isRunning ? '일시정지' : '재개'),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.elementGap),
+                              Expanded(
+                                child: FilledButton(
+                                  key: const Key('csat_finish_save_button'),
+                                  onPressed:
+                                      _isSaving ? null : _finishAndSave,
+                                  style: FilledButton.styleFrom(
+                                    minimumSize: const Size(0, 52),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                  ),
+                                  child: const FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text('시험 종료 및 저장'),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                        const SizedBox(width: AppSpacing.elementGap),
-                        Expanded(
-                          child: FilledButton(
-                            key: const Key('csat_finish_save_button'),
-                            onPressed: _isSaving ? null : _finishAndSave,
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size(0, 52),
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 8),
-                            ),
-                            child: const FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text('시험 종료 및 저장'),
-                            ),
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),

@@ -30,25 +30,25 @@ class AppPalette extends ThemeExtension<AppPalette> {
 
   /// 열품타(YPT) 감성 고대비 다크 팔레트 (기본 테마).
   static const AppPalette dark = AppPalette(
-    background: Color(0xFF0E0F11),
-    surface: Color(0xFF181A1F),
-    surfaceElevated: Color(0xFF22252C),
-    border: Color(0xFF2A2D35),
+    background: Color(0xFF090A0D),
+    surface: Color(0xFF14161B),
+    surfaceElevated: Color(0xFF1D2028),
+    border: Color(0xFF232732),
     primary: Color(0xFF3B82F6),
-    primaryTint: Color(0x263B82F6),
+    primaryTint: Color(0x243B82F6),
     onPrimary: Color(0xFFFFFFFF),
-    textPrimary: Color(0xFFF5F7FA),
-    textBody: Color(0xFFD1D5DB),
-    textSecondary: Color(0xFF9CA3AF),
-    textMuted: Color(0xFF6B7280),
+    textPrimary: Color(0xFFF8FAFC),
+    textBody: Color(0xFFD6DBE4),
+    textSecondary: Color(0xFF94A3B8),
+    textMuted: Color(0xFF64748B),
   );
 
   /// 기존 DESIGN.md 기준 밝은 화이트 · 코발트 블루 팔레트.
   static const AppPalette light = AppPalette(
-    background: Color(0xFFF4F6F9),
+    background: Color(0xFFF2F4F7),
     surface: Color(0xFFFFFFFF),
-    surfaceElevated: Color(0xFFF4F6F9),
-    border: Color(0xFFE5E8EB),
+    surfaceElevated: Color(0xFFF3F5F8),
+    border: Color(0xFFE6EAF0),
     primary: Color(0xFF2563EB),
     primaryTint: Color(0x142563EB),
     onPrimary: Color(0xFFFFFFFF),

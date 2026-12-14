@@ -1390,7 +1390,34 @@ class CsatSettings {
   final Map<String, List<String>> completedPeriodsByDate;
   final Map<String, List<CsatPeriod>> customPeriodsByPreset;
 
+  /// 수동 전용 시간표(26종 시험 프리셋 외) 저장 키.
+  static const String manualPresetId = '__manual__';
+
   ExamPreset get activePreset => examPresetById(selectedPresetId);
+
+  List<CsatPeriod> get manualPeriods =>
+      customPeriodsByPreset[manualPresetId] ?? const <CsatPeriod>[];
+
+  int totalDurationMinutesFor(List<CsatPeriod> periods) {
+    var total = 0;
+    for (final period in periods) {
+      total += durationMinutesFor(period);
+    }
+    return total;
+  }
+
+  /// 두 교시 사이의 쉬는/점심 대기 시간(분)을 계산한다.
+  int breakMinutesBetween(CsatPeriod current, CsatPeriod next) {
+    if (!current.isCustom && !next.isCustom) {
+      final nextStart = next.startHour * 60 + next.startMinute;
+      final currentEnd = current.endHour * 60 + current.endMinute;
+      final diff = nextStart - currentEnd;
+      if (diff > 0 && diff <= 90) {
+        return diff;
+      }
+    }
+    return 10;
+  }
 
   List<CsatPeriod> periodsForPreset(ExamPreset preset) {
     final customList =

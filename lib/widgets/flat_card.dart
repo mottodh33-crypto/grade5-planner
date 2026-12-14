@@ -23,7 +23,10 @@ class FlatCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: palette.surface,
         borderRadius: BorderRadius.circular(AppRadius.card),
-        border: Border.all(color: palette.border, width: 1),
+        border: Border.all(
+          color: palette.border.withValues(alpha: 0.7),
+          width: 1,
+        ),
       ),
       child: child,
     );

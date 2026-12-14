@@ -776,7 +776,10 @@ class _SubTabBar extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         border: Border(
-          bottom: BorderSide(color: palette.border, width: 1),
+          bottom: BorderSide(
+            color: palette.border.withValues(alpha: 0.55),
+            width: 1,
+          ),
         ),
       ),
       child: Row(
@@ -793,7 +796,7 @@ class _SubTabBar extends StatelessWidget {
                   border: Border(
                     bottom: BorderSide(
                       color:
-                          selected ? palette.textPrimary : Colors.transparent,
+                          selected ? palette.primary : Colors.transparent,
                       width: 2.5,
                     ),
                   ),
@@ -804,6 +807,7 @@ class _SubTabBar extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyles.body(context).copyWith(
+                    fontSize: 13.5,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                     color:
                         selected ? palette.textPrimary : palette.textSecondary,

@@ -2771,6 +2771,158 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+
+  test('CsatSettings 수동 시간표(manualPresetId), 총 소요시간 및 교시 간 쉬는시간 계산을 검증한다', () {
+    expect(CsatSettings.manualPresetId, '__manual__');
+    final csat = examPresetById('csat');
+    const settings = CsatSettings();
+    // 수능 공식 교시 합계(380분)
+    expect(settings.totalDurationMinutesFor(csat.periods), 380);
+    // 국어(10:00 끝) -> 수학(10:30 시작) = 30분
+    expect(
+      settings.breakMinutesBetween(csat.periods[0], csat.periods[1]),
+      30,
+    );
+    // 수동 교시 추가 및 분리 저장
+    const p1 = CsatPeriod(
+      id: 'm1',
+      periodLabel: '1교시',
+      subjectName: '모의고사 A',
+      startHour: 9,
+      startMinute: 0,
+      endHour: 9,
+      endMinute: 50,
+      durationMinutes: 50,
+      warningBeforeMinutes: 5,
+      detailNote: '수동 50분',
+      isCustom: true,
+    );
+    final updated = settings.addCustomPeriod(CsatSettings.manualPresetId, p1);
+    expect(updated.manualPeriods.length, 1);
+    expect(updated.totalDurationMinutesFor(updated.manualPeriods), 50);
+    expect(updated.periodsForPreset(csat).length, 7);
+  });
+
+  testWidgets('시험 1~마지막교시 자동 연속 타이머 및 수동 타이머(즉석·다중 교시) 모드를 360px에서 검증한다',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('open_csat_mode_button')));
+    await tester.pumpAndSettle();
+
+    // 1) 공인중개사(2교시) 선택 후 '1교시~2교시 자동 연속 시작' 실행
+    await tester.ensureVisible(
+      find.byKey(const Key('quick_exam_chip_realtor')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('quick_exam_chip_realtor')));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(
+      find.byKey(const Key('csat_start_full_exam_button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('csat_start_full_exam_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('csat_sequence_progress_bar')), findsOneWidget);
+    expect(find.text('1 / 3 교시'), findsOneWidget);
+
+    // 2) '다음 교시로' -> 전환 대기 카드 -> '다음 교시 바로 시작' -> 2 / 3 교시 진입
+    await tester.tap(find.byKey(const Key('csat_skip_to_next_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('csat_transition_banner')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('csat_start_next_period_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 3 교시'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('csat_timer_close_button')));
+    await tester.pumpAndSettle();
+    if (find.text('나가기').evaluate().isNotEmpty) {
+      await tester.tap(find.text('나가기'));
+      await tester.pumpAndSettle();
+    }
+
+    // 3) '수동 타이머' 탭 전환 -> 즉석 50분 시작 확인
+    await tester.ensureVisible(find.byKey(const Key('csat_mode_manual')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('csat_mode_manual')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('manual_quick_min_50')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('manual_quick_start_button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('manual_quick_start_button')));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('csat_remaining_time'))).data,
+      '00:50:00',
+    );
+    await tester.tap(find.byKey(const Key('csat_timer_close_button')));
+    await tester.pumpAndSettle();
+    if (find.text('나가기').evaluate().isNotEmpty) {
+      await tester.tap(find.text('나가기'));
+      await tester.pumpAndSettle();
+    }
+
+    // 4) 수동 교시 2개 추가 -> '1~2교시 자동 연속 시작' 확인
+    for (final item in const <({String name, String min})>[
+      (name: '직접 1교시', min: '30'),
+      (name: '직접 2교시', min: '40'),
+    ]) {
+      await tester.ensureVisible(
+        find.byKey(const Key('manual_add_period_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('manual_add_period_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('custom_period_name_field')),
+        item.name,
+      );
+      await tester.enterText(
+        find.byKey(const Key('custom_period_minutes_field')),
+        item.min,
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('save_custom_period_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_custom_period_button')));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.ensureVisible(
+      find.byKey(const Key('manual_start_sequence_button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('manual_start_sequence_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('csat_sequence_progress_bar')), findsOneWidget);
+    expect(find.text('1 / 2 교시'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('csat_timer_close_button')));
+    await tester.pumpAndSettle();
+    if (find.text('나가기').evaluate().isNotEmpty) {
+      await tester.tap(find.text('나가기'));
+      await tester.pumpAndSettle();
+    }
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _FakeTimetableImagePicker implements TimetableImagePicker {

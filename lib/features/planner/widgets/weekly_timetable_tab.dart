@@ -13,6 +13,7 @@ import '../../../theme/app_colors.dart';
 import '../../../theme/app_text_styles.dart';
 import '../../../theme/app_tokens.dart';
 import '../../../widgets/flat_card.dart';
+import '../../../widgets/segmented_pill_bar.dart';
 
 /// 5번째 서브탭: 고등(1~3)/대학(1~4)/수험·공시생 주간 시간표 + 도장 찍기 · 일괄 사진 꾸미기 · 시즌 복사 · PNG 저장.
 class WeeklyTimetableTab extends StatefulWidget {
@@ -414,69 +415,39 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         FlatCard(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: _ScopePillButton(
-                      key: const Key('tt_level_high_school'),
-                      label: '고등학생 (1~3)',
-                      selected:
-                          store.activeLevel == TimetableSchoolLevel.highSchool,
-                      primaryStyle: true,
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        widget.onChanged(
-                          store.selectScope(
-                            level: TimetableSchoolLevel.highSchool,
-                          ),
-                        );
-                      },
-                    ),
+              SegmentedPillBar<TimetableSchoolLevel>(
+                items: const <({
+                  Key? key,
+                  String label,
+                  TimetableSchoolLevel value,
+                })>[
+                  (
+                    key: Key('tt_level_high_school'),
+                    label: '고등학생 (1~3)',
+                    value: TimetableSchoolLevel.highSchool,
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: _ScopePillButton(
-                      key: const Key('tt_level_university'),
-                      label: '대학생 (1~4)',
-                      selected:
-                          store.activeLevel == TimetableSchoolLevel.university,
-                      primaryStyle: true,
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        widget.onChanged(
-                          store.selectScope(
-                            level: TimetableSchoolLevel.university,
-                          ),
-                        );
-                      },
-                    ),
+                  (
+                    key: Key('tt_level_university'),
+                    label: '대학생 (1~4)',
+                    value: TimetableSchoolLevel.university,
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: _ScopePillButton(
-                      key: const Key('tt_level_examinee'),
-                      label: '수험·공시생',
-                      selected:
-                          store.activeLevel == TimetableSchoolLevel.examinee,
-                      primaryStyle: true,
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        widget.onChanged(
-                          store.selectScope(
-                            level: TimetableSchoolLevel.examinee,
-                          ),
-                        );
-                      },
-                    ),
+                  (
+                    key: Key('tt_level_examinee'),
+                    label: '수험·공시생',
+                    value: TimetableSchoolLevel.examinee,
                   ),
                 ],
+                selectedValue: store.activeLevel,
+                onChanged: (level) {
+                  widget.onChanged(store.selectScope(level: level));
+                },
               ),
               if (store.activeLevel.hasMultipleYears) ...<Widget>[
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Row(
                   children: <Widget>[
                     for (var i = 0; i < years.length; i++) ...<Widget>[
@@ -525,61 +496,68 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
                   ],
                 ],
               ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.elementGap),
-        FlatCard(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      scopeTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.bodySemiBold(context),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: palette.background,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            scopeTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.bodySemiBold(context)
+                                .copyWith(fontSize: 13),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '${formatMinuteOfDay(settings.startHour * 60)} ~ ${formatMinuteOfDay(settings.endHour * 60)}',
+                          key: const Key('tt_time_range_text'),
+                          style: AppTextStyles.tabular(
+                            AppTextStyles.caption(context).copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: palette.primary,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '${formatMinuteOfDay(settings.startHour * 60)} ~ ${formatMinuteOfDay(settings.endHour * 60)}',
-                    key: const Key('tt_time_range_text'),
-                    style: AppTextStyles.tabular(
-                      AppTextStyles.caption(context).copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: palette.primary,
-                      ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: _HourStepGroup(
+                            label: '시작',
+                            minusKey: const Key('tt_start_earlier'),
+                            plusKey: const Key('tt_start_later'),
+                            onMinus: () => _shiftStartHour(-1),
+                            onPlus: () => _shiftStartHour(1),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _HourStepGroup(
+                            label: '종료',
+                            minusKey: const Key('tt_end_earlier'),
+                            plusKey: const Key('tt_end_later'),
+                            onMinus: () => _shiftEndHour(-1),
+                            onPlus: () => _shiftEndHour(1),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: _HourStepGroup(
-                      label: '시작',
-                      minusKey: const Key('tt_start_earlier'),
-                      plusKey: const Key('tt_start_later'),
-                      onMinus: () => _shiftStartHour(-1),
-                      onPlus: () => _shiftStartHour(1),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _HourStepGroup(
-                      label: '종료',
-                      minusKey: const Key('tt_end_earlier'),
-                      plusKey: const Key('tt_end_later'),
-                      onMinus: () => _shiftEndHour(-1),
-                      onPlus: () => _shiftEndHour(1),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               const SizedBox(height: 10),
               Row(
@@ -588,6 +566,11 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
                     child: OutlinedButton.icon(
                       key: const Key('tt_bell_settings_button'),
                       onPressed: _openBellSettings,
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 42),
+                        backgroundColor: palette.surfaceElevated,
+                        side: BorderSide.none,
+                      ),
                       icon: const Icon(Icons.tune_outlined, size: 16),
                       label: const FittedBox(
                         fit: BoxFit.scaleDown,
@@ -600,6 +583,9 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
                     child: FilledButton.icon(
                       key: const Key('tt_add_block_button'),
                       onPressed: () => _openBlockEditor(),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 42),
+                      ),
                       icon: const Icon(Icons.add, size: 16),
                       label: const FittedBox(
                         fit: BoxFit.scaleDown,
@@ -815,14 +801,12 @@ class _CompactActionPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     return Material(
-      color: palette.background,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-        side: BorderSide(color: palette.border, width: 1),
-      ),
+      color: palette.surfaceElevated,
+      borderRadius: BorderRadius.circular(10),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
           child: Row(
@@ -858,41 +842,24 @@ class _ScopePillButton extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    this.primaryStyle = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
-  final bool primaryStyle;
 
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final Color bgColor;
-    final Color fgColor;
-    final Color borderColor;
-    if (primaryStyle) {
-      bgColor = selected ? palette.primary : palette.background;
-      fgColor = selected ? palette.onPrimary : palette.textSecondary;
-      borderColor = selected ? palette.primary : palette.border;
-    } else {
-      bgColor = selected ? palette.primaryTint : palette.background;
-      fgColor = selected ? palette.primary : palette.textSecondary;
-      borderColor = selected ? palette.primary : palette.border;
-    }
-
     return Material(
-      color: bgColor,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-        side: BorderSide(color: borderColor, width: 1),
-      ),
+      color: selected ? palette.primaryTint : palette.surfaceElevated,
+      borderRadius: BorderRadius.circular(10),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
         child: SizedBox(
-          height: 34,
+          height: 32,
           child: Center(
             child: FittedBox(
               fit: BoxFit.scaleDown,
@@ -904,7 +871,7 @@ class _ScopePillButton extends StatelessWidget {
                   style: AppTextStyles.caption(context).copyWith(
                     fontSize: 11,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: fgColor,
+                    color: selected ? palette.primary : palette.textSecondary,
                   ),
                 ),
               ),
@@ -933,26 +900,17 @@ class _HourStepGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: BoxDecoration(
-        color: palette.background,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: palette.border, width: 1),
-      ),
-      child: Row(
-        children: <Widget>[
-          Text(
-            label,
-            style: AppTextStyles.caption(context).copyWith(fontSize: 11),
-          ),
-          const Spacer(),
-          _MiniStepChip(key: minusKey, label: '-1h', onTap: onMinus),
-          const SizedBox(width: 4),
-          _MiniStepChip(key: plusKey, label: '+1h', onTap: onPlus),
-        ],
-      ),
+    return Row(
+      children: <Widget>[
+        Text(
+          label,
+          style: AppTextStyles.caption(context).copyWith(fontSize: 11),
+        ),
+        const Spacer(),
+        _MiniStepChip(key: minusKey, label: '-1h', onTap: onMinus),
+        const SizedBox(width: 4),
+        _MiniStepChip(key: plusKey, label: '+1h', onTap: onPlus),
+      ],
     );
   }
 }
