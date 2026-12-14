@@ -287,6 +287,8 @@ void main() {
     expect(find.text('수학 I'), findsOneWidget);
     expect(find.text('1단원 함수'), findsOneWidget);
 
+    await tester.ensureVisible(find.byKey(const Key('subtab_textbook')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('subtab_textbook')));
     await tester.pumpAndSettle();
 
@@ -499,6 +501,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // 1회독 체크 -> 날짜별 공부 로그 자동 누적 확인
+    await tester.ensureVisible(find.byKey(const Key('subtab_textbook')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('subtab_textbook')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('1회독'));
@@ -809,6 +813,8 @@ void main() {
       tester.widget<Text>(find.byKey(Key('subject_focus_time_$subId'))).data,
       '00:01:25',
     );
+    await tester.ensureVisible(find.byKey(const Key('subtab_stats')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('subtab_stats')));
     await tester.pumpAndSettle();
     expect(find.text('수학 I · 순공 완료'), findsOneWidget);
@@ -2921,6 +2927,107 @@ void main() {
       await tester.tap(find.text('나가기'));
       await tester.pumpAndSettle();
     }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('홈 타이머 탭에서 26종 시험(수능·경찰·소방·공무원) 전환, 1~N교시 자동 연속 시작 및 수동 타이머를 360px 양 테마에서 검증한다',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
+    await tester.pumpAndSettle();
+
+    // 1) 홈 '타이머' 탭 진입 직후 '실전 시험 타이머' 카드 및 기본 수능 프리셋 표시 확인
+    expect(find.byKey(const Key('home_exam_timer_card')), findsOneWidget);
+    expect(find.text('대학수학능력시험'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('home_exam_start_sequence_button')),
+        matching: find.textContaining('수능 1~7교시 자동 연속 시작'),
+      ),
+      findsOneWidget,
+    );
+
+    // 2) 홈 카드에서 경찰 -> 소방 -> 공무원 즉시 전환 및 상단 배지 동기화 확인
+    await tester.ensureVisible(find.byKey(const Key('home_exam_chip_police')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('home_exam_chip_police')));
+    await tester.pumpAndSettle();
+    expect(find.text('경찰공무원 공채 필기'), findsOneWidget);
+
+    await tester.ensureVisible(
+      find.byKey(const Key('home_exam_chip_firefighter')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('home_exam_chip_firefighter')));
+    await tester.pumpAndSettle();
+    expect(find.text('소방공무원 공채 필기'), findsOneWidget);
+
+    await tester.ensureVisible(
+      find.byKey(const Key('home_exam_chip_civil_service')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('home_exam_chip_civil_service')));
+    await tester.pumpAndSettle();
+    expect(find.text('9급 · 7급 공무원 공채'), findsOneWidget);
+    expect(find.text('공무원 대비'), findsOneWidget);
+
+    // 3) 홈에서 바로 1~4교시 자동 연속 시작 실행 확인
+    await tester.ensureVisible(
+      find.byKey(const Key('home_exam_start_sequence_button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('home_exam_start_sequence_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('csat_sequence_progress_bar')), findsOneWidget);
+    expect(find.text('1 / 4 교시'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('csat_timer_close_button')));
+    await tester.pumpAndSettle();
+    if (find.text('나가기').evaluate().isNotEmpty) {
+      await tester.tap(find.text('나가기'));
+      await tester.pumpAndSettle();
+    }
+
+    // 4) 홈 카드 내 '수동 타이머' 전환 -> 60분 선택 -> 바로 시작 (01:00:00) 확인
+    await tester.ensureVisible(find.byKey(const Key('home_exam_mode_manual')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('home_exam_mode_manual')));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const Key('home_manual_min_60')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('home_manual_min_60')));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const Key('home_manual_start_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('home_manual_start_button')));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('csat_remaining_time'))).data,
+      '01:00:00',
+    );
+
+    await tester.tap(find.byKey(const Key('csat_timer_close_button')));
+    await tester.pumpAndSettle();
+    if (find.text('나가기').evaluate().isNotEmpty) {
+      await tester.tap(find.text('나가기'));
+      await tester.pumpAndSettle();
+    }
+
+    // 5) 라이트 모드 전환 후 360px 무오버플로우 확인
+    await tester.ensureVisible(find.byKey(const Key('toggle_theme_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('toggle_theme_button')));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 }

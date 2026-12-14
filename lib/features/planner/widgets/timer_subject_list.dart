@@ -36,39 +36,55 @@ class TimerSubjectList extends StatelessWidget {
       children: <Widget>[
         if (subjects.isEmpty)
           FlatCard(
+            padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: palette.primaryTint,
-                    borderRadius: BorderRadius.circular(AppRadius.control),
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(
-                    Icons.play_circle_outline,
-                    size: 22,
-                    color: palette.primary,
-                  ),
+                Row(
+                  children: <Widget>[
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: palette.primaryTint,
+                        borderRadius: BorderRadius.circular(AppRadius.control),
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Icons.play_circle_outline,
+                        size: 20,
+                        color: palette.primary,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '등록된 시험 과목이 없어요',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.title(context).copyWith(
+                          fontSize: 15.5,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: AppSpacing.sectionGap),
-                Text(
-                  '등록된 시험 과목이 없어요',
-                  style: AppTextStyles.title(context),
-                ),
-                const SizedBox(height: AppSpacing.elementGap),
+                const SizedBox(height: 8),
                 Text(
                   '과목을 추가하면 타이머 측정, 교재 회독 체크, 5등급제 내신 계산기가 하나로 연동됩니다.',
-                  style: AppTextStyles.body(context),
+                  style: AppTextStyles.caption(context),
                 ),
-                const SizedBox(height: AppSpacing.sectionGap),
+                const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
                     key: const Key('empty_add_subject_button'),
                     onPressed: onAddSubject,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: palette.primaryTint,
+                      foregroundColor: palette.primary,
+                      minimumSize: const Size.fromHeight(44),
+                    ),
                     child: const Text('+ 첫 과목 추가하기'),
                   ),
                 ),

@@ -41,7 +41,7 @@ class ExamSessionBar extends StatelessWidget {
           Material(
             color: palette.surface,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadius.control),
+              borderRadius: BorderRadius.circular(AppRadius.pill),
               side: BorderSide(color: palette.border, width: 1),
             ),
             clipBehavior: Clip.antiAlias,
@@ -52,13 +52,15 @@ class ExamSessionBar extends StatelessWidget {
                 onCreateSession();
               },
               child: Container(
-                height: 44,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
+                height: 34,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
                 alignment: Alignment.center,
                 child: Text(
                   '+ 새 시험',
-                  style: AppTextStyles.bodySemiBold(context).copyWith(
-                    color: palette.primary,
+                  style: AppTextStyles.caption(context).copyWith(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textSecondary,
                   ),
                 ),
               ),
@@ -89,11 +91,13 @@ class _SessionChip extends StatelessWidget {
       selected: selected,
       button: true,
       child: Material(
-        color: selected ? palette.primary : palette.surface,
+        color: selected ? palette.primaryTint : palette.surfaceElevated,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.control),
+          borderRadius: BorderRadius.circular(AppRadius.pill),
           side: BorderSide(
-            color: selected ? palette.primary : palette.border,
+            color: selected
+                ? palette.primary.withValues(alpha: 0.45)
+                : palette.border,
             width: 1,
           ),
         ),
@@ -104,15 +108,16 @@ class _SessionChip extends StatelessWidget {
             onTap();
           },
           child: Container(
-            height: 44,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             alignment: Alignment.center,
             child: Text(
               label,
               style: AppTextStyles.tabular(
-                AppTextStyles.body(context).copyWith(
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                  color: selected ? palette.onPrimary : palette.textBody,
+                AppTextStyles.caption(context).copyWith(
+                  fontSize: 13,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? palette.primary : palette.textBody,
                 ),
               ),
             ),

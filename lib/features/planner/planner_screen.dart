@@ -18,12 +18,14 @@ import '../../../widgets/exam_session_bar.dart';
 import '../../../widgets/flat_card.dart';
 import '../../../widgets/progress_bar.dart';
 import '../csat/csat_mode_screen.dart';
+import '../csat/csat_timer_screen.dart';
 import '../focus/focus_timer_screen.dart';
 import 'widgets/daily_quote_sheet.dart';
 import 'widgets/daily_study_sheet_card.dart';
 import 'widgets/daily_task_sheet.dart';
 import 'widgets/delete_confirm_dialog.dart';
 import 'widgets/exam_info_sheet.dart';
+import 'widgets/home_exam_timer_card.dart';
 import 'widgets/study_log_card.dart';
 import 'widgets/study_log_sheet.dart';
 import 'widgets/study_stats_card.dart';
@@ -212,7 +214,10 @@ class _PlannerScreenState extends State<PlannerScreen> {
     );
   }
 
-  Future<void> _openCsatMode(BuildContext context) async {
+  Future<void> _openCsatMode(
+    BuildContext context, {
+    bool initialManualMode = false,
+  }) async {
     HapticFeedback.lightImpact();
     FocusManager.instance.primaryFocus?.unfocus();
     await Navigator.of(context, rootNavigator: true).push<void>(
@@ -221,11 +226,116 @@ class _PlannerScreenState extends State<PlannerScreen> {
           initialSettings: widget.csatSettings,
           dndService: widget.dndService,
           clock: widget.clock,
+          initialManualMode: initialManualMode,
           onUpdateSettings: widget.onUpdateCsatSettings,
           onSaveCsatSession: widget.onSaveCsatSession,
         ),
       ),
     );
+  }
+
+  Future<void> _selectExamPreset(String presetId) async {
+    if (widget.csatSettings.selectedPresetId == presetId) return;
+    await widget.onUpdateCsatSettings(
+      widget.csatSettings.copyWith(selectedPresetId: presetId),
+    );
+  }
+
+  Future<void> _openExamPresetPicker(BuildContext context) async {
+    final picked = await showExamPresetPickerSheet(
+      context,
+      selectedPresetId: widget.csatSettings.selectedPresetId,
+    );
+    if (picked == null || !mounted) return;
+    await _selectExamPreset(picked.id);
+  }
+
+  Future<void> _startCsatSinglePeriod(
+    BuildContext context,
+    CsatPeriod period,
+  ) async {
+    HapticFeedback.lightImpact();
+    FocusManager.instance.primaryFocus?.unfocus();
+    final durationMinutes = widget.csatSettings.durationMinutesFor(period);
+    await Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => CsatTimerScreen(
+          period: period,
+          durationMinutes: durationMinutes,
+          autoDndEnabled: widget.csatSettings.autoDndEnabled,
+          dndService: widget.dndService,
+          clock: widget.clock,
+          onSaveSession: (elapsedSeconds) =>
+              widget.onSaveCsatSession(period, elapsedSeconds),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _startCsatPeriodSequence(
+    BuildContext context,
+    List<CsatPeriod> periods, {
+    required String examTitle,
+  }) async {
+    if (periods.isEmpty) return;
+    if (periods.length == 1) {
+      await _startCsatSinglePeriod(context, periods.first);
+      return;
+    }
+    HapticFeedback.lightImpact();
+    FocusManager.instance.primaryFocus?.unfocus();
+    final sequence = periods
+        .map(
+          (p) => (
+            period: p,
+            durationMinutes: widget.csatSettings.durationMinutesFor(p),
+          ),
+        )
+        .toList(growable: false);
+    await Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => CsatTimerScreen(
+          period: sequence.first.period,
+          durationMinutes: sequence.first.durationMinutes,
+          autoDndEnabled: widget.csatSettings.autoDndEnabled,
+          dndService: widget.dndService,
+          clock: widget.clock,
+          examTitle: examTitle,
+          periodSequence: sequence,
+          onSaveSession: (elapsedSeconds) => widget.onSaveCsatSession(
+            sequence.first.period,
+            elapsedSeconds,
+          ),
+          onSavePeriodInSequence: (period, elapsedSeconds) =>
+              widget.onSaveCsatSession(period, elapsedSeconds),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _startQuickManualTimer(
+    BuildContext context, {
+    required String subjectName,
+    required int minutes,
+    required int warningMinutes,
+  }) async {
+    final safeMinutes = minutes.clamp(1, 300);
+    final quickPeriod = CsatPeriod(
+      id: 'home_manual_${DateTime.now().microsecondsSinceEpoch}',
+      periodLabel: '수동',
+      subjectName: subjectName,
+      startHour: 9,
+      startMinute: 0,
+      endHour: (9 + safeMinutes ~/ 60).clamp(9, 23),
+      endMinute: safeMinutes % 60,
+      durationMinutes: safeMinutes,
+      warningBeforeMinutes: warningMinutes,
+      detailNote: warningMinutes > 0
+          ? '직접 설정 $safeMinutes분 · $warningMinutes분 전 예비령'
+          : '직접 설정 $safeMinutes분',
+      isCustom: true,
+    );
+    await _startCsatSinglePeriod(context, quickPeriod);
   }
 
   Future<void> _pickDate(BuildContext context) async {
@@ -330,129 +440,224 @@ class _PlannerScreenState extends State<PlannerScreen> {
                           onToggleTheme: widget.onToggleThemeMode,
                           onOpenCsatMode: () => _openCsatMode(context),
                         ),
-                        const SizedBox(height: 16),
-                        Wrap(
-                          alignment: WrapAlignment.center,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 6,
-                          runSpacing: 2,
-                          children: <Widget>[
-                            Text(
-                              hasExamTitle
-                                  ? examInfo.title.trim()
-                                  : '시험 일정을 설정해 주세요',
-                              style: AppTextStyles.caption(context).copyWith(
-                                fontWeight: FontWeight.w600,
-                                color: hasExamTitle
-                                    ? palette.textBody
-                                    : palette.textSecondary,
-                              ),
-                            ),
-                            if (hasExamDate)
-                              Text(
-                                '시험일 ${examInfo.formattedDate}',
-                                style: AppTextStyles.tabular(
-                                  AppTextStyles.caption(context),
-                                ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Center(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              formatFocusHms(widget.selectedDateFocusSeconds),
-                              key: const Key('today_focus_time'),
-                              style: AppTextStyles.displayNumeric(context)
-                                  .copyWith(
-                                fontSize: 46,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.5,
-                                color: widget.selectedDateFocusSeconds > 0
-                                    ? palette.textPrimary
-                                    : palette.textBody,
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (!widget.isSelectedDateToday) ...<Widget>[
-                          const SizedBox(height: 6),
-                          Center(
-                            child: Material(
-                              color: palette.primaryTint,
-                              borderRadius:
-                                  BorderRadius.circular(AppRadius.pill),
-                              child: InkWell(
-                                onTap: () {
-                                  HapticFeedback.lightImpact();
-                                  widget.onJumpToday();
-                                },
-                                borderRadius:
-                                    BorderRadius.circular(AppRadius.pill),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
+                        const SizedBox(height: 14),
+                        FlatCard(
+                          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 6,
+                                runSpacing: 2,
+                                children: <Widget>[
+                                  Text(
+                                    hasExamTitle
+                                        ? examInfo.title.trim()
+                                        : '시험 일정을 설정해 주세요',
+                                    style: AppTextStyles.caption(context)
+                                        .copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: hasExamTitle
+                                          ? palette.textBody
+                                          : palette.textSecondary,
+                                    ),
                                   ),
+                                  if (hasExamDate)
+                                    Text(
+                                      '시험일 ${examInfo.formattedDate}',
+                                      style: AppTextStyles.tabular(
+                                        AppTextStyles.caption(context),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Center(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
                                   child: Text(
-                                    '오늘로 돌아가기',
-                                    style:
-                                        AppTextStyles.caption(context).copyWith(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: palette.primary,
+                                    formatFocusHms(
+                                        widget.selectedDateFocusSeconds),
+                                    key: const Key('today_focus_time'),
+                                    style: AppTextStyles.displayNumeric(context)
+                                        .copyWith(
+                                      fontSize: 46,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.5,
+                                      color: widget.selectedDateFocusSeconds > 0
+                                          ? palette.textPrimary
+                                          : palette.textBody,
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
+                              if (!widget.isSelectedDateToday) ...<Widget>[
+                                const SizedBox(height: 6),
+                                Center(
+                                  child: Material(
+                                    color: palette.primaryTint,
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.pill,
+                                    ),
+                                    child: InkWell(
+                                      onTap: () {
+                                        HapticFeedback.lightImpact();
+                                        widget.onJumpToday();
+                                      },
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.pill,
+                                      ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 4,
+                                        ),
+                                        child: Text(
+                                          '오늘로 돌아가기',
+                                          style: AppTextStyles.caption(context)
+                                              .copyWith(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: palette.primary,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 14),
+                              Divider(
+                                height: 1,
+                                thickness: 1,
+                                color: palette.border.withValues(alpha: 0.55),
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: <Widget>[
+                                  Flexible(
+                                    child: Text(
+                                      '전체 회독 진행률',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTextStyles.caption(context),
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.elementGap),
+                                  Text(
+                                    '$totalCompleted / $totalSteps 완료 · $overallPercent%',
+                                    key: const Key('overall_progress_text'),
+                                    style: AppTextStyles.tabular(
+                                      AppTextStyles.caption(context).copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: (totalSteps > 0 &&
+                                                totalCompleted == totalSteps)
+                                            ? palette.primary
+                                            : palette.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              StudyProgressBar(progress: overallProgress),
+                            ],
                           ),
-                        ],
-                        const SizedBox(height: 14),
+                        ),
+                        const SizedBox(height: 10),
                         Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: <Widget>[
-                            Flexible(
-                              child: Text(
-                                '전체 회독 진행률',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTextStyles.caption(context),
+                            Text(
+                              '내신·회독',
+                              style: AppTextStyles.caption(context).copyWith(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: palette.textMuted,
                               ),
                             ),
-                            const SizedBox(width: AppSpacing.elementGap),
-                            Text(
-                              '$totalCompleted / $totalSteps 완료 · $overallPercent%',
-                              key: const Key('overall_progress_text'),
-                              style: AppTextStyles.tabular(
-                                AppTextStyles.caption(context).copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: (totalSteps > 0 &&
-                                          totalCompleted == totalSteps)
-                                      ? palette.primary
-                                      : palette.textPrimary,
-                                ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: ExamSessionBar(
+                                sessions: widget.sessions,
+                                activeSessionId: widget.activeSession.id,
+                                onSelectSession: widget.onSelectSession,
+                                onCreateSession: widget.onCreateSession,
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 6),
-                        StudyProgressBar(progress: overallProgress),
-                        const SizedBox(height: 12),
-                        ExamSessionBar(
-                          sessions: widget.sessions,
-                          activeSessionId: widget.activeSession.id,
-                          onSelectSession: widget.onSelectSession,
-                          onCreateSession: widget.onCreateSession,
-                        ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 10),
                         _SubTabBar(
                           selectedIndex: _subTabIndex,
                           onSelect: _selectSubTab,
                         ),
                         const SizedBox(height: AppSpacing.sectionGap),
-                        if (_subTabIndex == 0)
+                        if (_subTabIndex == 0) ...<Widget>[
+                          HomeExamTimerCard(
+                            csatSettings: widget.csatSettings,
+                            now: (widget.clock ?? DateTime.now)(),
+                            onSelectPreset: _selectExamPreset,
+                            onOpenPresetPicker: () =>
+                                _openExamPresetPicker(context),
+                            onStartFullExam: () {
+                              final preset = widget.csatSettings.activePreset;
+                              final periods =
+                                  widget.csatSettings.periodsForPreset(preset);
+                              _startCsatPeriodSequence(
+                                context,
+                                periods,
+                                examTitle: preset.name,
+                              );
+                            },
+                            onStartSinglePeriod: (period) =>
+                                _startCsatSinglePeriod(context, period),
+                            onStartQuickManual: ({
+                              required subjectName,
+                              required minutes,
+                              required warningMinutes,
+                            }) =>
+                                _startQuickManualTimer(
+                              context,
+                              subjectName: subjectName,
+                              minutes: minutes,
+                              warningMinutes: warningMinutes,
+                            ),
+                            onStartManualSequence: () =>
+                                _startCsatPeriodSequence(
+                              context,
+                              widget.csatSettings.manualPeriods,
+                              examTitle: '수동 시험 시간표',
+                            ),
+                            onOpenFullSettings: () => _openCsatMode(context),
+                            onOpenManualSettings: () => _openCsatMode(
+                              context,
+                              initialManualMode: true,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.sectionGap),
+                          Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: Text(
+                                  '내 공부 과목 · 자유 순공',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyles.bodySemiBold(context)
+                                      .copyWith(fontSize: 14.5),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                '스톱워치 · 회독 연동',
+                                style: AppTextStyles.caption(context),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: AppSpacing.elementGap),
                           TimerSubjectList(
                             subjects: subjects,
                             onAddSubject: () => _addSubject(context),
@@ -463,8 +668,8 @@ class _PlannerScreenState extends State<PlannerScreen> {
                             onDeleteSubject: (subject) =>
                                 _deleteSubject(context, subject),
                             onOpenTextbookTab: () => _selectSubTab(1),
-                          )
-                        else if (_subTabIndex == 1)
+                          ),
+                        ] else if (_subTabIndex == 1)
                           _TextbookSubTab(
                             subjects: subjects,
                             onAddSubject: () => _addSubject(context),

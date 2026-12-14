@@ -28,6 +28,7 @@ class CsatModeScreen extends StatefulWidget {
     required this.onUpdateSettings,
     required this.onSaveCsatSession,
     this.clock,
+    this.initialManualMode = false,
   });
 
   final CsatSettings initialSettings;
@@ -36,18 +37,35 @@ class CsatModeScreen extends StatefulWidget {
   final Future<void> Function(CsatPeriod period, int elapsedSeconds)
       onSaveCsatSession;
   final DateTime Function()? clock;
+  final bool initialManualMode;
 
   @override
   State<CsatModeScreen> createState() => _CsatModeScreenState();
+}
+
+/// 26종 시험 전체 선택 바텀시트를 연다.
+Future<ExamPreset?> showExamPresetPickerSheet(
+  BuildContext context, {
+  required String selectedPresetId,
+}) {
+  return showModalBottomSheet<ExamPreset>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => _ExamPresetPickerSheet(
+      selectedPresetId: selectedPresetId,
+    ),
+  );
 }
 
 class _CsatModeScreenState extends State<CsatModeScreen>
     with WidgetsBindingObserver {
   static const List<String> _quickPresetIds = <String>[
     'csat',
-    'leet',
-    'police',
     'civil_service',
+    'police',
+    'firefighter',
+    'leet',
     'cpa',
     'realtor',
     'language',
@@ -70,6 +88,9 @@ class _CsatModeScreenState extends State<CsatModeScreen>
   void initState() {
     super.initState();
     _settings = widget.initialSettings;
+    _mode = widget.initialManualMode
+        ? _ExamTimerMode.manual
+        : _ExamTimerMode.preset;
     WidgetsBinding.instance.addObserver(this);
     unawaited(_refreshDndAvailability());
   }
@@ -108,13 +129,9 @@ class _CsatModeScreenState extends State<CsatModeScreen>
 
   Future<void> _openPresetPicker() async {
     HapticFeedback.lightImpact();
-    final picked = await showModalBottomSheet<ExamPreset>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => _ExamPresetPickerSheet(
-        selectedPresetId: _settings.selectedPresetId,
-      ),
+    final picked = await showExamPresetPickerSheet(
+      context,
+      selectedPresetId: _settings.selectedPresetId,
     );
     if (picked == null || !mounted) return;
     await _selectPreset(picked.id);
