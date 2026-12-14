@@ -21,8 +21,6 @@ class PureStudyHeroCard extends StatelessWidget {
     required this.today,
     required this.isSelectedDateToday,
     required this.examInfo,
-    required this.totalCompletedSteps,
-    required this.totalSteps,
     required this.subjects,
     required this.onJumpToday,
     required this.onEditDailyGoal,
@@ -36,8 +34,6 @@ class PureStudyHeroCard extends StatelessWidget {
   final DateTime today;
   final bool isSelectedDateToday;
   final ExamInfo examInfo;
-  final int totalCompletedSteps;
-  final int totalSteps;
   final List<StudySubject> subjects;
   final VoidCallback onJumpToday;
   final VoidCallback onEditDailyGoal;
@@ -68,10 +64,6 @@ class PureStudyHeroCard extends StatelessWidget {
       today: today,
     );
     final avgDailySeconds = recent7Seconds ~/ 7;
-
-    final overallProgress =
-        totalSteps == 0 ? 0.0 : totalCompletedSteps / totalSteps;
-    final overallPercent = (overallProgress * 100).round();
 
     final String quickCtaLabel;
     if (subjects.isEmpty) {
@@ -341,42 +333,6 @@ class PureStudyHeroCard extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 8),
-          Divider(
-            height: 1,
-            thickness: 1,
-            color: palette.border.withValues(alpha: 0.55),
-          ),
-          const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: <Widget>[
-              Flexible(
-                child: Text(
-                  '전체 회독 진행률',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.caption(context).copyWith(fontSize: 11),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.elementGap),
-              Text(
-                '$totalCompletedSteps / $totalSteps 완료 · $overallPercent%',
-                key: const Key('overall_progress_text'),
-                style: AppTextStyles.tabular(
-                  AppTextStyles.caption(context).copyWith(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: (totalSteps > 0 && totalCompletedSteps == totalSteps)
-                        ? palette.primary
-                        : palette.textPrimary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          StudyProgressBar(progress: overallProgress, height: 4),
         ],
       ),
     );

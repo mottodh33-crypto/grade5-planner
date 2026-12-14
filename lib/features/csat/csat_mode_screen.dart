@@ -29,6 +29,9 @@ class CsatModeScreen extends StatefulWidget {
     required this.onSaveCsatSession,
     this.clock,
     this.initialManualMode = false,
+    this.embeddedInTab = false,
+    this.isDarkMode = true,
+    this.onToggleThemeMode,
   });
 
   final CsatSettings initialSettings;
@@ -38,6 +41,9 @@ class CsatModeScreen extends StatefulWidget {
       onSaveCsatSession;
   final DateTime Function()? clock;
   final bool initialManualMode;
+  final bool embeddedInTab;
+  final bool isDarkMode;
+  final VoidCallback? onToggleThemeMode;
 
   @override
   State<CsatModeScreen> createState() => _CsatModeScreenState();
@@ -93,6 +99,14 @@ class _CsatModeScreenState extends State<CsatModeScreen>
         : _ExamTimerMode.preset;
     WidgetsBinding.instance.addObserver(this);
     unawaited(_refreshDndAvailability());
+  }
+
+  @override
+  void didUpdateWidget(covariant CsatModeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialSettings != oldWidget.initialSettings) {
+      _settings = widget.initialSettings;
+    }
   }
 
   @override
@@ -375,27 +389,44 @@ class _CsatModeScreenState extends State<CsatModeScreen>
     return Scaffold(
       backgroundColor: palette.background,
       appBar: AppBar(
+        automaticallyImplyLeading: !widget.embeddedInTab,
         title: Text(
           _mode == _ExamTimerMode.preset
               ? '${activePreset.name} 대비모드'
               : '수동 시험 타이머',
         ),
+        actions: <Widget>[
+          if (widget.embeddedInTab && widget.onToggleThemeMode != null)
+            IconButton(
+              key: const Key('exam_tab_toggle_theme_button'),
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                widget.onToggleThemeMode?.call();
+              },
+              tooltip: widget.isDarkMode ? '라이트 모드로 전환' : '다크 모드로 전환',
+              icon: Icon(
+                widget.isDarkMode
+                    ? Icons.light_mode_outlined
+                    : Icons.dark_mode_outlined,
+                size: 20,
+                color: palette.textSecondary,
+              ),
+            ),
+        ],
       ),
-      body: SingleChildScrollView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.screenHorizontal,
-          AppSpacing.elementGap,
-          AppSpacing.screenHorizontal,
-          24,
-        ),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 540),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                SegmentedPillBar<_ExamTimerMode>(
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 540),
+          child: Column(
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.screenHorizontal,
+                  AppSpacing.elementGap,
+                  AppSpacing.screenHorizontal,
+                  10,
+                ),
+                child: SegmentedPillBar<_ExamTimerMode>(
                   items: const <({
                     Key? key,
                     String label,
@@ -415,7 +446,20 @@ class _CsatModeScreenState extends State<CsatModeScreen>
                   selectedValue: _mode,
                   onChanged: (next) => setState(() => _mode = next),
                 ),
-                const SizedBox(height: AppSpacing.elementGap),
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.screenHorizontal,
+                    2,
+                    AppSpacing.screenHorizontal,
+                    24,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
                 if (_mode == _ExamTimerMode.manual) ...<Widget>[
                   _ManualTimerSection(
                     subjectController: _manualSubjectController,
@@ -682,12 +726,15 @@ class _CsatModeScreenState extends State<CsatModeScreen>
                     ),
                   ],
                 ],
-                ],
               ],
-            ),
+            ],
           ),
         ),
-      ),
+        ),
+      ],
+    ),
+    ),
+    ),
     );
   }
 }

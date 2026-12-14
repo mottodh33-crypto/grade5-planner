@@ -28,19 +28,19 @@ class AppPalette extends ThemeExtension<AppPalette> {
   final Color textSecondary;
   final Color textMuted;
 
-  /// 열품타(YPT) 감성 고대비 다크 팔레트 (기본 테마).
+  /// 에브리타임(에타) 감성 고대비 OLED 다크 팔레트 (기본 테마).
   static const AppPalette dark = AppPalette(
-    background: Color(0xFF090A0D),
-    surface: Color(0xFF14161B),
-    surfaceElevated: Color(0xFF1D2028),
-    border: Color(0xFF232732),
+    background: Color(0xFF000000),
+    surface: Color(0xFF141518),
+    surfaceElevated: Color(0xFF1D1F24),
+    border: Color(0xFF24262D),
     primary: Color(0xFF3B82F6),
-    primaryTint: Color(0x243B82F6),
+    primaryTint: Color(0x223B82F6),
     onPrimary: Color(0xFFFFFFFF),
-    textPrimary: Color(0xFFF8FAFC),
-    textBody: Color(0xFFD6DBE4),
-    textSecondary: Color(0xFF94A3B8),
-    textMuted: Color(0xFF64748B),
+    textPrimary: Color(0xFFFFFFFF),
+    textBody: Color(0xFFDCDFE6),
+    textSecondary: Color(0xFF8E929B),
+    textMuted: Color(0xFF5E626B),
   );
 
   /// 기존 DESIGN.md 기준 밝은 화이트 · 코발트 블루 팔레트.
@@ -115,15 +115,15 @@ class AppPalette extends ThemeExtension<AppPalette> {
   }
 }
 
-/// 과목 타이머 아이콘·통계 막대 구분용 6종 포인트 컬러.
+/// 과목 타이머 아이콘·에타 스타일 시간표 블록 구분용 6종 매트 포인트 컬러.
 abstract final class AppSubjectColors {
   static const List<Color> palette = <Color>[
-    Color(0xFF3B82F6),
-    Color(0xFFE06C75),
-    Color(0xFF9B7EDE),
-    Color(0xFF34B3A0),
-    Color(0xFFE5A145),
-    Color(0xFF47B5E8),
+    Color(0xFFC5A25D),
+    Color(0xFF9EC16B),
+    Color(0xFF6AB3A2),
+    Color(0xFFC97065),
+    Color(0xFF5B8FD9),
+    Color(0xFF9378D6),
   ];
 
   static Color at(int index) {

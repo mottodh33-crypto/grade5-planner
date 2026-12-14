@@ -38,6 +38,7 @@ class CalculatorScreen extends StatefulWidget {
     this.onUpdateUniversityGpa,
     this.isDarkMode = true,
     this.onToggleThemeMode,
+    this.initialUniversityMode = false,
   });
 
   final List<ExamSession> sessions;
@@ -53,13 +54,22 @@ class CalculatorScreen extends StatefulWidget {
   final ValueChanged<UniversityGpaData>? onUpdateUniversityGpa;
   final bool isDarkMode;
   final VoidCallback? onToggleThemeMode;
+  final bool initialUniversityMode;
 
   @override
   State<CalculatorScreen> createState() => _CalculatorScreenState();
 }
 
 class _CalculatorScreenState extends State<CalculatorScreen> {
-  _CalculatorMode _mode = _CalculatorMode.highSchool;
+  late _CalculatorMode _mode;
+
+  @override
+  void initState() {
+    super.initState();
+    _mode = widget.initialUniversityMode
+        ? _CalculatorMode.university
+        : _CalculatorMode.highSchool;
+  }
 
   /// null이면 전체 학년, 1~3이면 고등 1~3학년 필터.
   int? _selectedHighSchoolYear;

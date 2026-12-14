@@ -210,9 +210,11 @@ void main() {
     final navBar = tester.widget<BottomNavigationBar>(
       find.byType(BottomNavigationBar),
     );
-    expect(navBar.items.length, 2);
-    expect(navBar.items[0].label, '시험 회독 플래너');
-    expect(navBar.items[1].label, '5등급제 내신 계산기');
+    expect(navBar.items.length, 4);
+    expect(navBar.items[0].label, '순공');
+    expect(navBar.items[1].label, '시험');
+    expect(navBar.items[2].label, '플래너');
+    expect(navBar.items[3].label, '시간표');
 
     final bannerFinder = find.byKey(const Key('ad_banner_placeholder'));
     expect(bannerFinder, findsOneWidget);
@@ -221,12 +223,10 @@ void main() {
     expect(find.text('등록된 시험 과목이 없어요'), findsOneWidget);
     expect(find.text('+ 첫 과목 추가하기'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('subtab_stats')));
-    await tester.pumpAndSettle();
+    await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
     expect(find.text('누적 공부 기록'), findsOneWidget);
 
-    await tester.tap(find.text('5등급제 내신 계산기').last);
-    await tester.pumpAndSettle();
+    await _openCalculatorFromTimetable(tester, hsMode: true);
 
     expect(find.text('--.--'), findsOneWidget);
     expect(find.text('0 / 0과목'), findsOneWidget);
@@ -235,6 +235,8 @@ void main() {
       find.text('본 계산 결과는 단순 참고용이며 실제 학교 산출 기준과 다를 수 있습니다.'),
       findsOneWidget,
     );
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
     expect(tester.getSize(bannerFinder).height, 50.0);
   });
 
@@ -260,7 +262,7 @@ void main() {
     await tester.tap(find.byKey(const Key('save_exam_button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('1학기 중간고사'), findsNWidgets(2)); // 시험 바 + D-Day 카드
+    expect(find.text('1학기 중간고사'), findsOneWidget);
     expect(find.textContaining('시험일 '), findsOneWidget);
 
     await tester.ensureVisible(find.byKey(const Key('add_subject_button')));
@@ -287,10 +289,7 @@ void main() {
     expect(find.text('수학 I'), findsOneWidget);
     expect(find.text('1단원 함수'), findsOneWidget);
 
-    await tester.ensureVisible(find.byKey(const Key('subtab_textbook')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('subtab_textbook')));
-    await tester.pumpAndSettle();
+    await _goPlannerSubTab(tester, const Key('planner_tab_textbook'));
 
     expect(find.text('4학점 · 목표 2등급'), findsOneWidget);
     expect(find.text('0 / 4 완료 · 0%'), findsNWidgets(2));
@@ -344,10 +343,9 @@ void main() {
       Grade5PlannerApp(key: UniqueKey(), enableMobileAds: false),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('subtab_textbook')));
-    await tester.pumpAndSettle();
+    await _goPlannerSubTab(tester, const Key('planner_tab_textbook'));
 
-    expect(find.text('1학기 중간고사'), findsAtLeastNWidgets(2));
+    expect(find.text('1학기 중간고사'), findsOneWidget);
     expect(find.text('수학 II'), findsOneWidget);
     expect(find.text('5학점 · 목표 2등급'), findsOneWidget);
     expect(find.text('1단원 함수'), findsOneWidget);
@@ -403,8 +401,7 @@ void main() {
     await tester.tap(find.byKey(const Key('save_subject_button')));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('5등급제 내신 계산기').last);
-    await tester.pumpAndSettle();
+    await _openCalculatorFromTimetable(tester, hsMode: true);
 
     expect(find.text('국어'), findsOneWidget);
     expect(find.text('4학점 · 목표 2등급'), findsOneWidget);
@@ -463,8 +460,7 @@ void main() {
       Grade5PlannerApp(key: UniqueKey(), enableMobileAds: false),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('5등급제 내신 계산기').last);
-    await tester.pumpAndSettle();
+    await _openCalculatorFromTimetable(tester, hsMode: true);
 
     expect(find.text('1.67'), findsOneWidget);
     expect(find.text('1 / 2과목'), findsOneWidget);
@@ -501,17 +497,13 @@ void main() {
     await tester.pumpAndSettle();
 
     // 1회독 체크 -> 날짜별 공부 로그 자동 누적 확인
-    await tester.ensureVisible(find.byKey(const Key('subtab_textbook')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('subtab_textbook')));
-    await tester.pumpAndSettle();
+    await _goPlannerSubTab(tester, const Key('planner_tab_textbook'));
     await tester.ensureVisible(find.text('1회독'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('1회독'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('subtab_stats')));
-    await tester.pumpAndSettle();
+    await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
     await tester.ensureVisible(find.byKey(const Key('total_log_count')));
     await tester.pumpAndSettle();
     expect(find.text('1건'), findsOneWidget);
@@ -539,8 +531,7 @@ void main() {
     expect(find.text('수학 · 공부 기록'), findsOneWidget);
 
     // 2번 탭에서 1학기 중간고사 성적 입력 (10/100 -> 1등급)
-    await tester.tap(find.text('5등급제 내신 계산기').last);
-    await tester.pumpAndSettle();
+    await _openCalculatorFromTimetable(tester, hsMode: true);
 
     final prefs = await SharedPreferences.getInstance();
     var sessions = await PlannerStorage(preferences: prefs).loadSessions();
@@ -597,15 +588,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await _goPlannerSubTab(tester, const Key('planner_tab_textbook'));
     expect(find.byKey(Key('session_chip_${sessions[0].id}')), findsOneWidget);
     expect(find.byKey(Key('session_chip_$secondSessionId')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('subtab_stats')));
-    await tester.pumpAndSettle();
+    await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
     expect(find.text('2건'), findsOneWidget);
 
     // 첫 시험으로 다시 전환 시 기존 회독 상태(25%) 그대로 보존 확인
-    await tester.tap(find.byKey(const Key('subtab_textbook')));
-    await tester.pumpAndSettle();
+    await _goPlannerSubTab(tester, const Key('planner_tab_textbook'));
     await tester.tap(find.byKey(Key('session_chip_${sessions[0].id}')));
     await tester.pumpAndSettle();
     expect(find.text('1 / 4 완료 · 25%'), findsNWidgets(2));
@@ -674,8 +664,7 @@ void main() {
     tester.view.resetViewInsets();
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('5등급제 내신 계산기').last);
-    await tester.pumpAndSettle();
+    await _openCalculatorFromTimetable(tester, hsMode: true);
     tester.view.viewInsets = const FakeViewPadding(bottom: 280);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
@@ -813,10 +802,7 @@ void main() {
       tester.widget<Text>(find.byKey(Key('subject_focus_time_$subId'))).data,
       '00:01:25',
     );
-    await tester.ensureVisible(find.byKey(const Key('subtab_stats')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('subtab_stats')));
-    await tester.pumpAndSettle();
+    await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
     expect(find.text('수학 I · 순공 완료'), findsOneWidget);
 
     // 앱 재시작 시뮬레이션 후 오늘 총 순공시간 및 과목 누적 순공시간 유지 확인
@@ -929,8 +915,7 @@ void main() {
       Grade5PlannerApp(enableMobileAds: false, clock: fixedClock),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('subtab_planner')));
-    await tester.pumpAndSettle();
+    await _goBottomTab(tester, '플래너');
 
     // 연도 / 월 / 일 / 요일 구분 표시 확인
     expect(
@@ -1065,8 +1050,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('subtab_planner')));
-    await tester.pumpAndSettle();
+    await _goBottomTab(tester, '플래너');
 
     expect(
       tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
@@ -1120,8 +1104,7 @@ void main() {
       Grade5PlannerApp(enableMobileAds: false, clock: fixedClock),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('subtab_planner')));
-    await tester.pumpAndSettle();
+    await _goBottomTab(tester, '플래너');
     expect(tester.takeException(), isNull);
     expect(
       tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
@@ -1210,9 +1193,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // AppBar '수능 대비' 진입
-    await tester.tap(find.byKey(const Key('open_csat_mode_button')));
-    await tester.pumpAndSettle();
+    // '시험' 탭 진입
+    await _goBottomTab(tester, '시험');
 
     expect(find.text('수능 대비모드'), findsOneWidget);
     expect(
@@ -1314,12 +1296,10 @@ void main() {
     );
     expect(find.text('오늘 완료'), findsOneWidget);
 
-    // 1번 탭 복귀 후 오늘 총 순공시간 및 공부 기록 연동 확인
-    await tester.tap(find.byType(BackButton));
-    await tester.pumpAndSettle();
+    // 1번 탭('순공') 및 '플래너 > 통계' 복귀 후 누적 순공시간·공부 기록 연동 확인
+    await _goBottomTab(tester, '순공');
     expect(find.text('00:26:10'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('subtab_stats')));
-    await tester.pumpAndSettle();
+    await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
     expect(find.text('4교시 한국사 · 수능 실전'), findsOneWidget);
 
     // 재시작 후에도 수능 설정 및 순공시간 유지 확인
@@ -1334,8 +1314,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('00:26:10'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('open_csat_mode_button')));
-    await tester.pumpAndSettle();
+    await _goBottomTab(tester, '시험');
     expect(
       tester
           .widget<Text>(find.byKey(const Key('csat_today_progress_text')))
@@ -1365,9 +1344,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    // 수능 대비모드 진입 -> 방해금지 권한 요청 CTA 검증
-    await tester.tap(find.byKey(const Key('open_csat_mode_button')));
-    await tester.pumpAndSettle();
+    // 시험 대비모드 진입 -> 방해금지 권한 요청 CTA 검증
+    await _goBottomTab(tester, '시험');
     expect(tester.takeException(), isNull);
 
     await tester.ensureVisible(
@@ -1401,8 +1379,7 @@ void main() {
     expect(fakeDnd.isDndActive, isFalse);
 
     // 일반 과목 순공 타이머에서도 방해금지 자동 켜짐/해제 동작 확인
-    await tester.tap(find.byType(BackButton));
-    await tester.pumpAndSettle();
+    await _goBottomTab(tester, '순공');
 
     await tester.ensureVisible(find.byKey(const Key('add_subject_button')));
     await tester.pumpAndSettle();
@@ -1507,29 +1484,24 @@ void main() {
     final sessions = await PlannerStorage(preferences: prefs).loadSessions();
     expect(sessions.first.subjects.first.colorIndex, 2);
 
-    // 다크 모드에서 4개 서브탭 모두 360px 무오버플로우 확인
-    for (final tabKey in const <Key>[
-      Key('subtab_timer'),
-      Key('subtab_textbook'),
-      Key('subtab_stats'),
-      Key('subtab_planner'),
-    ]) {
-      await tester.ensureVisible(find.byKey(tabKey));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(tabKey));
-      await tester.pumpAndSettle();
+    // 다크 모드에서 4개 하단 탭 및 플래너 서브탭 모두 360px 무오버플로우 확인
+    for (final label in const <String>['순공', '시험', '플래너', '시간표']) {
+      await _goBottomTab(tester, label);
       expect(tester.takeException(), isNull);
     }
 
-    await tester.ensureVisible(find.byKey(const Key('subtab_stats')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('subtab_stats')));
-    await tester.pumpAndSettle();
+    await _goPlannerSubTab(tester, const Key('planner_tab_daily'));
+    expect(tester.takeException(), isNull);
+    await _goPlannerSubTab(tester, const Key('planner_tab_textbook'));
+    expect(tester.takeException(), isNull);
+    await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
+    expect(tester.takeException(), isNull);
     expect(find.byKey(const Key('study_stats_card')), findsOneWidget);
     expect(find.text('과목별 누적 순공 비율'), findsOneWidget);
     expect(find.text('최근 7일 순공 추이'), findsOneWidget);
 
-    // 라이트 모드에서도 4개 서브탭 모두 360px 무오버플로우 확인
+    // 라이트 모드에서도 4개 하단 탭 및 플래너 서브탭 모두 360px 무오버플로우 확인
+    await _goBottomTab(tester, '순공');
     await tester.ensureVisible(find.byKey(const Key('toggle_theme_button')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('toggle_theme_button')));
@@ -1540,18 +1512,14 @@ void main() {
       Brightness.light,
     );
 
-    for (final tabKey in const <Key>[
-      Key('subtab_timer'),
-      Key('subtab_textbook'),
-      Key('subtab_stats'),
-      Key('subtab_planner'),
-    ]) {
-      await tester.ensureVisible(find.byKey(tabKey));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(tabKey));
-      await tester.pumpAndSettle();
+    for (final label in const <String>['순공', '시험', '플래너', '시간표']) {
+      await _goBottomTab(tester, label);
       expect(tester.takeException(), isNull);
     }
+    await _goPlannerSubTab(tester, const Key('planner_tab_textbook'));
+    expect(tester.takeException(), isNull);
+    await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
+    expect(tester.takeException(), isNull);
   });
 
   test('365일/366일 RGB 원형 차트는 모든 날짜에 절대 겹치지 않는 고유 색상을 배정하고 기록을 집계한다', () {
@@ -1639,8 +1607,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // 통계 탭 진입 -> 0 / 365일, 미기록 확인
-    await tester.tap(find.byKey(const Key('subtab_stats')));
-    await tester.pumpAndSettle();
+    await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
     expect(find.byKey(const Key('yearly_rgb_ring_card')), findsOneWidget);
     expect(
       tester.widget<Text>(find.byKey(const Key('rgb_ring_count_text'))).data,
@@ -1712,8 +1679,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('subtab_stats')));
-    await tester.pumpAndSettle();
+    await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
 
     expect(
       tester.widget<Text>(find.byKey(const Key('rgb_ring_count_text'))).data,
@@ -1725,9 +1691,9 @@ void main() {
     expect(tester.takeException(), isNull);
 
     // 라이트 모드에서도 365일 RGB 차트 무오버플로우 확인
-    await tester.ensureVisible(find.byKey(const Key('toggle_theme_button')));
+    await tester.ensureVisible(find.byKey(const Key('planner_toggle_theme_button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('toggle_theme_button')));
+    await tester.tap(find.byKey(const Key('planner_toggle_theme_button')));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
@@ -1818,10 +1784,9 @@ void main() {
 
     await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
     await tester.pumpAndSettle();
-    expect(find.text('수능 대비'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('open_csat_mode_button')));
-    await tester.pumpAndSettle();
+    await _goBottomTab(tester, '시험');
+    expect(find.text('수능 대비모드'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     // 26종 시험 선택 시트에서 '공인중개사' 검색 및 선택
@@ -1898,22 +1863,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('민법 하프'), findsNothing);
 
-    // 1번 탭 복귀 시 상단 우측 버튼 '공인중개사 대비' 반영 및 360px 양 테마 무오버플로우 확인
-    await tester.tap(find.byType(BackButton));
-    await tester.pumpAndSettle();
-    expect(find.text('공인중개사 대비'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-
-    await tester.tap(find.byKey(const Key('toggle_theme_button')));
+    // 양 테마 무오버플로우 및 재시작 후 선택한 시험('공인중개사') 유지 확인
+    await tester.tap(find.byKey(const Key('exam_tab_toggle_theme_button')));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    // 재시작 후 선택한 시험('공인중개사') 유지 확인
     await tester.pumpWidget(
       Grade5PlannerApp(key: UniqueKey(), enableMobileAds: false),
     );
     await tester.pumpAndSettle();
-    expect(find.text('공인중개사 대비'), findsOneWidget);
+    await _goBottomTab(tester, '시험');
+    expect(find.text('공인중개사 대비모드'), findsOneWidget);
   });
 
   test('월별 공부 일수 집계, 최다 학습월(동률 시 비율 우선), 최장 연속, 연간 순공시간 계산을 검증한다', () {
@@ -2004,8 +1964,7 @@ void main() {
     final materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
     expect(materialApp.title, '모두의 시험');
 
-    await tester.tap(find.byKey(const Key('subtab_stats')));
-    await tester.pumpAndSettle();
+    await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
 
     expect(find.byKey(const Key('yearly_monthly_bar_chart')), findsOneWidget);
     expect(find.text('가장 열심히 한 달 · 4월 (20/30일)'), findsOneWidget);
@@ -2032,9 +1991,11 @@ void main() {
     );
     expect(tester.takeException(), isNull);
 
-    await tester.ensureVisible(find.byKey(const Key('toggle_theme_button')));
+    await tester.ensureVisible(
+      find.byKey(const Key('planner_toggle_theme_button')),
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('toggle_theme_button')));
+    await tester.tap(find.byKey(const Key('planner_toggle_theme_button')));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
@@ -2144,9 +2105,8 @@ void main() {
     await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
     await tester.pumpAndSettle();
 
-    // 2번 탭 진입 (기본: 고등 내신 전체)
-    await tester.tap(find.text('5등급제 내신 계산기').last);
-    await tester.pumpAndSettle();
+    // '시간표' 탭 -> '내신 계산기' 카드에서 진입 (기본: 고등 내신 전체)
+    await _openCalculatorFromTimetable(tester, hsMode: true);
     expect(find.byKey(const Key('hs_year_breakdown_card')), findsOneWidget);
 
     // 2학년 탭 -> 빈 상태 -> '+ 2학년 시험 추가하기'로 '2학년 1학기 중간' 생성
@@ -2284,14 +2244,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    // 재시작 후 대학 학점 로컬 저장 유지 확인
+    // 재시작 후 대학 학점 로컬 저장 및 시간표 하단 학점계산기 요약 카드 실시간 연동 확인
     await tester.pumpWidget(
       Grade5PlannerApp(key: UniqueKey(), enableMobileAds: false),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('5등급제 내신 계산기').last);
+    await _goBottomTab(tester, '시간표');
+    await tester.ensureVisible(find.byKey(const Key('tt_gpa_mode_univ')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('calc_mode_university')));
+    await tester.tap(find.byKey(const Key('tt_gpa_mode_univ')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tt_gpa_avg_value'))).data,
+      '3.80',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tt_gpa_credits_value'))).data,
+      '8',
+    );
+    await tester.ensureVisible(
+      find.byKey(const Key('tt_open_calculator_button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_open_calculator_button')));
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(find.byKey(const Key('uni_total_gpa'))).data, '3.80');
     expect(tester.takeException(), isNull);
@@ -2408,19 +2383,18 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 5번째 서브탭 '시간표' 진입
-    await tester.tap(find.byKey(const Key('subtab_timetable')));
-    await tester.pumpAndSettle();
+    // 4번 하단 탭 '시간표' 진입
+    await _goBottomTab(tester, '시간표');
 
     expect(find.byKey(const Key('weekly_timetable_grid')), findsOneWidget);
+    expect(find.byKey(const Key('tt_gpa_summary_card')), findsOneWidget);
+
+    // 설정 시트에서 기본 시간 범위 및 앞뒤 확장: 08:00 ~ 23:00
+    await _openTimetableSettingsSheet(tester);
     expect(
       tester.widget<Text>(find.byKey(const Key('tt_time_range_text'))).data,
       '09:00 ~ 22:00',
     );
-
-    // 앞뒤 시간 확장: 08:00 ~ 23:00
-    await tester.ensureVisible(find.byKey(const Key('tt_start_earlier')));
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('tt_start_earlier')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('tt_end_later')));
@@ -2429,36 +2403,30 @@ void main() {
       tester.widget<Text>(find.byKey(const Key('tt_time_range_text'))).data,
       '08:00 ~ 23:00',
     );
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
 
-    // 대학생 2학년 겨울방학 전환 확인 후 고등 1학년 1학기 복귀
-    await tester.ensureVisible(find.byKey(const Key('tt_level_university')));
+    // 시간표 목록 시트: 대학생 2학년 겨울방학 전환 확인 후 고등 1학년 1학기 복귀
+    await _openTimetableListSheet(tester);
     await tester.tap(find.byKey(const Key('tt_level_university')));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('tt_year_2')));
     await tester.tap(find.byKey(const Key('tt_year_2')));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('tt_term_winterBreak')));
     await tester.tap(find.byKey(const Key('tt_term_winterBreak')));
     await tester.pumpAndSettle();
     expect(find.text('대학생 2학년 · 겨울방학'), findsOneWidget);
 
-    await tester.ensureVisible(find.byKey(const Key('tt_level_high_school')));
-    await tester.pumpAndSettle();
+    await _openTimetableListSheet(tester);
     await tester.tap(find.byKey(const Key('tt_level_high_school')));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('tt_year_1')));
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('tt_year_1')));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('tt_term_semester1')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('tt_term_semester1')));
     await tester.pumpAndSettle();
     expect(find.text('고등학생 1학년 · 1학기'), findsOneWidget);
 
-    // 교시·점심 시간 커스텀 (수업 45분)
-    await tester.ensureVisible(find.byKey(const Key('tt_bell_settings_button')));
-    await tester.pumpAndSettle();
+    // 설정 시트 -> 교시·점심 시간 커스텀 (수업 45분)
+    await _openTimetableSettingsSheet(tester);
     await tester.tap(find.byKey(const Key('tt_bell_settings_button')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('tt_bell_class_field')), '45');
@@ -2520,9 +2488,9 @@ void main() {
     expect(tester.takeException(), isNull);
 
     // 라이트 모드 무오버플로우 확인
-    await tester.ensureVisible(find.byKey(const Key('toggle_theme_button')));
+    await tester.ensureVisible(find.byKey(const Key('tt_toggle_theme_button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('toggle_theme_button')));
+    await tester.tap(find.byKey(const Key('tt_toggle_theme_button')));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
@@ -2535,14 +2503,16 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('subtab_timetable')));
-    await tester.pumpAndSettle();
+    await _goBottomTab(tester, '시간표');
+    expect(find.text('공통'), findsOneWidget);
+    expect(find.text('개별'), findsOneWidget);
+    await _openTimetableSettingsSheet(tester);
     expect(
       tester.widget<Text>(find.byKey(const Key('tt_time_range_text'))).data,
       '08:00 ~ 23:00',
     );
-    expect(find.text('공통'), findsOneWidget);
-    expect(find.text('개별'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 
@@ -2643,26 +2613,21 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('subtab_timetable')));
-    await tester.pumpAndSettle();
+    await _goBottomTab(tester, '시간표');
 
-    // 1) 수험·공시생 -> 직장인·주말 기본 06:00~23:00 확인
-    await tester.ensureVisible(find.byKey(const Key('tt_level_examinee')));
-    await tester.pumpAndSettle();
+    // 1) 시간표 목록 -> 수험·공시생 -> 직장인·주말 기본 06:00~23:00 확인
+    await _openTimetableListSheet(tester);
     await tester.tap(find.byKey(const Key('tt_level_examinee')));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('tt_term_winterBreak')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('tt_term_winterBreak')));
     await tester.pumpAndSettle();
+    await _openTimetableSettingsSheet(tester);
     expect(
       tester.widget<Text>(find.byKey(const Key('tt_time_range_text'))).data,
       '06:00 ~ 23:00',
     );
 
     // 2) 교시 프리셋 '공시 3블록 (90분)' 적용 -> 08:00 ~ 23:00 확인
-    await tester.ensureVisible(find.byKey(const Key('tt_bell_settings_button')));
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('tt_bell_settings_button')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(
@@ -2672,17 +2637,15 @@ void main() {
     await tester.tap(find.byKey(const Key('tt_bell_preset_civilThreeBlock')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('tt_bell_save_button')));
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('tt_bell_save_button')));
     await tester.pumpAndSettle();
+    await _openTimetableSettingsSheet(tester);
     expect(
       tester.widget<Text>(find.byKey(const Key('tt_time_range_text'))).data,
       '08:00 ~ 23:00',
     );
 
     // 3) 시간표 상단 제목 편집
-    await tester.ensureVisible(find.byKey(const Key('tt_edit_title_button')));
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('tt_edit_title_button')));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -2713,13 +2676,16 @@ void main() {
     expect(find.text('행정법'), findsAtLeastNWidgets(2));
 
     // 5) 과목 도장 찍기 -> 월요일 9시 빈 칸 탭으로 1초 추가
+    await _openTimetableSettingsSheet(tester);
     await tester.ensureVisible(find.byKey(const Key('tt_stamp_subject_행정법')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('tt_stamp_subject_행정법')));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('tt_empty_cell_1_9')));
+
+    final gridSurface = find.byKey(const Key('tt_grid_tap_surface'));
+    await tester.ensureVisible(gridSurface);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('tt_empty_cell_1_9')));
+    await tester.tapAt(tester.getTopLeft(gridSurface) + const Offset(12, 60));
     await tester.pumpAndSettle();
 
     final prefs = await SharedPreferences.getInstance();
@@ -2727,8 +2693,7 @@ void main() {
     expect(stored.activePage.blocks.length, 3);
 
     // 6) 사진 꾸미기 일괄 적용 -> 3개 블록 모두 '공통' 배지 연동
-    await tester.ensureVisible(find.byKey(const Key('tt_batch_photo_button')));
-    await tester.pumpAndSettle();
+    await _openTimetableSettingsSheet(tester);
     await tester.tap(find.byKey(const Key('tt_batch_photo_button')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('tt_batch_pick_행정법')));
@@ -2740,14 +2705,12 @@ void main() {
     expect(find.text('공통'), findsNWidgets(3));
 
     // 7) 시즌 복사 -> 기출·심화 탭으로 전체 복사 확인
-    await tester.ensureVisible(find.byKey(const Key('tt_term_summerBreak')));
-    await tester.pumpAndSettle();
+    await _openTimetableListSheet(tester);
     await tester.tap(find.byKey(const Key('tt_term_summerBreak')));
     await tester.pumpAndSettle();
     expect(find.text('공통'), findsNothing);
 
-    await tester.ensureVisible(find.byKey(const Key('tt_copy_season_button')));
-    await tester.pumpAndSettle();
+    await _openTimetableActionsSheet(tester);
     await tester.tap(find.byKey(const Key('tt_copy_season_button')));
     await tester.pumpAndSettle();
     await tester.tap(
@@ -2758,12 +2721,11 @@ void main() {
     expect(find.text('공통'), findsNWidgets(3));
 
     // 8) 이미지 저장(PNG) 미리보기 다이얼로그 확인
-    await tester.ensureVisible(find.byKey(const Key('tt_export_image_button')));
-    await tester.pumpAndSettle();
+    await _openTimetableActionsSheet(tester);
     await tester.tap(find.byKey(const Key('tt_export_image_button')));
     await tester.pump();
     await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await Future<void>.delayed(const Duration(milliseconds: 500));
     });
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('tt_export_preview_dialog')), findsOneWidget);
@@ -2771,9 +2733,9 @@ void main() {
     await tester.pumpAndSettle();
 
     // 라이트 모드 무오버플로우 확인
-    await tester.ensureVisible(find.byKey(const Key('toggle_theme_button')));
+    await tester.ensureVisible(find.byKey(const Key('tt_toggle_theme_button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('toggle_theme_button')));
+    await tester.tap(find.byKey(const Key('tt_toggle_theme_button')));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
@@ -2821,8 +2783,7 @@ void main() {
     await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('open_csat_mode_button')));
-    await tester.pumpAndSettle();
+    await _goBottomTab(tester, '시험');
 
     // 1) 공인중개사(2교시) 선택 후 '1교시~2교시 자동 연속 시작' 실행
     await tester.ensureVisible(
@@ -2864,6 +2825,8 @@ void main() {
     await tester.tap(find.byKey(const Key('csat_mode_manual')));
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.byKey(const Key('manual_quick_min_50')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('manual_quick_min_50')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(
@@ -2930,7 +2893,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('홈 타이머 탭에서 26종 시험(수능·경찰·소방·공무원) 전환, 1~N교시 자동 연속 시작 및 수동 타이머를 360px 양 테마에서 검증한다',
+  testWidgets('시험 탭에서 26종 시험(수능·경찰·소방·공무원) 전환, 자동 연속 시작 및 시간표+학점계산기 통합 카드를 360px 양 테마에서 검증한다',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1.0;
@@ -2942,47 +2905,46 @@ void main() {
     await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
     await tester.pumpAndSettle();
 
-    // 1) 홈 '타이머' 탭 진입 직후 '실전 시험 타이머' 카드 및 기본 수능 프리셋 표시 확인
-    expect(find.byKey(const Key('home_exam_timer_card')), findsOneWidget);
+    // 1) '시험' 탭 진입 -> 기본 수능 프리셋 표시 확인
+    await _goBottomTab(tester, '시험');
     expect(find.text('대학수학능력시험'), findsOneWidget);
     expect(
       find.descendant(
-        of: find.byKey(const Key('home_exam_start_sequence_button')),
-        matching: find.textContaining('수능 1~7교시 자동 연속 시작'),
+        of: find.byKey(const Key('csat_start_full_exam_button')),
+        matching: find.textContaining('1교시~7교시 자동 연속 시작'),
       ),
       findsOneWidget,
     );
 
-    // 2) 홈 카드에서 경찰 -> 소방 -> 공무원 즉시 전환 및 상단 배지 동기화 확인
-    await tester.ensureVisible(find.byKey(const Key('home_exam_chip_police')));
+    // 2) 경찰 -> 소방 -> 공무원 즉시 전환
+    await tester.ensureVisible(find.byKey(const Key('quick_exam_chip_police')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('home_exam_chip_police')));
+    await tester.tap(find.byKey(const Key('quick_exam_chip_police')));
     await tester.pumpAndSettle();
     expect(find.text('경찰공무원 공채 필기'), findsOneWidget);
 
     await tester.ensureVisible(
-      find.byKey(const Key('home_exam_chip_firefighter')),
+      find.byKey(const Key('quick_exam_chip_firefighter')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('home_exam_chip_firefighter')));
+    await tester.tap(find.byKey(const Key('quick_exam_chip_firefighter')));
     await tester.pumpAndSettle();
     expect(find.text('소방공무원 공채 필기'), findsOneWidget);
 
     await tester.ensureVisible(
-      find.byKey(const Key('home_exam_chip_civil_service')),
+      find.byKey(const Key('quick_exam_chip_civil_service')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('home_exam_chip_civil_service')));
+    await tester.tap(find.byKey(const Key('quick_exam_chip_civil_service')));
     await tester.pumpAndSettle();
     expect(find.text('9급 · 7급 공무원 공채'), findsOneWidget);
-    expect(find.text('공무원 대비'), findsOneWidget);
 
-    // 3) 홈에서 바로 1~4교시 자동 연속 시작 실행 확인
+    // 3) 1~4교시 자동 연속 시작 실행 확인
     await tester.ensureVisible(
-      find.byKey(const Key('home_exam_start_sequence_button')),
+      find.byKey(const Key('csat_start_full_exam_button')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('home_exam_start_sequence_button')));
+    await tester.tap(find.byKey(const Key('csat_start_full_exam_button')));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('csat_sequence_progress_bar')), findsOneWidget);
@@ -2995,38 +2957,54 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    // 4) 홈 카드 내 '수동 타이머' 전환 -> 60분 선택 -> 바로 시작 (01:00:00) 확인
-    await tester.ensureVisible(find.byKey(const Key('home_exam_mode_manual')));
+    // 4) 에타 스타일 '시간표' 탭 진입 -> 학점계산기 요약 카드 및 실시간 반응형 반영 검증
+    await _goBottomTab(tester, '시간표');
+    expect(find.byKey(const Key('tt_gpa_summary_card')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('tt_gpa_mode_univ')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('home_exam_mode_manual')));
+    await tester.tap(find.byKey(const Key('tt_gpa_mode_univ')));
     await tester.pumpAndSettle();
-
-    await tester.ensureVisible(find.byKey(const Key('home_manual_min_60')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('home_manual_min_60')));
-    await tester.pumpAndSettle();
-
-    await tester.ensureVisible(find.byKey(const Key('home_manual_start_button')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('home_manual_start_button')));
-    await tester.pumpAndSettle();
-
     expect(
-      tester.widget<Text>(find.byKey(const Key('csat_remaining_time'))).data,
-      '01:00:00',
+      tester.widget<Text>(find.byKey(const Key('tt_gpa_avg_value'))).data,
+      '--.--',
     );
 
-    await tester.tap(find.byKey(const Key('csat_timer_close_button')));
+    await tester.ensureVisible(
+      find.byKey(const Key('tt_open_calculator_button')),
+    );
     await tester.pumpAndSettle();
-    if (find.text('나가기').evaluate().isNotEmpty) {
-      await tester.tap(find.text('나가기'));
-      await tester.pumpAndSettle();
-    }
+    await tester.tap(find.byKey(const Key('tt_open_calculator_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('대학 학점 계산기'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('uni_add_course_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('uni_add_course_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('uni_course_name_field')),
+      '전자기학',
+    );
+    await tester.ensureVisible(find.byKey(const Key('uni_course_save_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('uni_course_save_button')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tt_gpa_avg_value'))).data,
+      '4.50',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tt_gpa_credits_value'))).data,
+      '3',
+    );
 
     // 5) 라이트 모드 전환 후 360px 무오버플로우 확인
-    await tester.ensureVisible(find.byKey(const Key('toggle_theme_button')));
+    await tester.ensureVisible(find.byKey(const Key('tt_toggle_theme_button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('toggle_theme_button')));
+    await tester.tap(find.byKey(const Key('tt_toggle_theme_button')));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
@@ -3224,4 +3202,54 @@ class _FakeDndService implements DndService {
     openSettingsCalls += 1;
     return true;
   }
+}
+
+Future<void> _goBottomTab(WidgetTester tester, String label) async {
+  await tester.tap(find.text(label).last);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _goPlannerSubTab(WidgetTester tester, Key subTabKey) async {
+  await _goBottomTab(tester, '플래너');
+  await tester.ensureVisible(find.byKey(subTabKey));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(subTabKey));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openCalculatorFromTimetable(
+  WidgetTester tester, {
+  required bool hsMode,
+}) async {
+  await _goBottomTab(tester, '시간표');
+  final modeKey = Key(hsMode ? 'tt_gpa_mode_hs' : 'tt_gpa_mode_univ');
+  await tester.ensureVisible(find.byKey(modeKey));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(modeKey));
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(find.byKey(const Key('tt_open_calculator_button')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('tt_open_calculator_button')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openTimetableListSheet(WidgetTester tester) async {
+  await tester.ensureVisible(find.byKey(const Key('tt_open_list_button')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('tt_open_list_button')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openTimetableSettingsSheet(WidgetTester tester) async {
+  await tester.ensureVisible(find.byKey(const Key('tt_settings_button')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('tt_settings_button')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openTimetableActionsSheet(WidgetTester tester) async {
+  await tester.ensureVisible(find.byKey(const Key('tt_actions_button')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('tt_actions_button')));
+  await tester.pumpAndSettle();
 }

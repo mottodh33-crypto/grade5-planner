@@ -258,15 +258,17 @@ class YearlyRgbMiniBadge extends StatelessWidget {
                 SizedBox(
                   width: 36,
                   height: 36,
-                  child: CustomPaint(
-                    painter: YearlyRgbWheelPainter(
-                      totalDays: totalDays,
-                      recordedDays: recordedDays,
-                      trackColor: palette.border,
-                      tickColor: palette.textMuted,
-                      selectedDotColor: palette.textPrimary,
-                      ringWidth: 6,
-                      showQuarterTicks: false,
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: YearlyRgbWheelPainter(
+                        totalDays: totalDays,
+                        recordedDays: recordedDays,
+                        trackColor: palette.border,
+                        tickColor: palette.textMuted,
+                        selectedDotColor: palette.textPrimary,
+                        ringWidth: 6,
+                        showQuarterTicks: false,
+                      ),
                     ),
                   ),
                 ),
@@ -515,18 +517,20 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
                   alignment: Alignment.center,
                   children: <Widget>[
                     Positioned.fill(
-                      child: CustomPaint(
-                        painter: YearlyRgbWheelPainter(
-                          year: _displayYear,
-                          totalDays: totalDays,
-                          recordedDays: recordedDays,
-                          trackColor: palette.surfaceElevated,
-                          tickColor: palette.textMuted,
-                          selectedDotColor: palette.textPrimary,
-                          inspectedDayOfYear: safeInspectedDay,
-                          ringWidth: 16,
-                          showQuarterTicks: false,
-                          showMonthLabels: true,
+                      child: RepaintBoundary(
+                        child: CustomPaint(
+                          painter: YearlyRgbWheelPainter(
+                            year: _displayYear,
+                            totalDays: totalDays,
+                            recordedDays: recordedDays,
+                            trackColor: palette.surfaceElevated,
+                            tickColor: palette.textMuted,
+                            selectedDotColor: palette.textPrimary,
+                            inspectedDayOfYear: safeInspectedDay,
+                            ringWidth: 16,
+                            showQuarterTicks: false,
+                            showMonthLabels: true,
+                          ),
                         ),
                       ),
                     ),

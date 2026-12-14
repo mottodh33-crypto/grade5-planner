@@ -3,8 +3,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/planner_storage.dart';
 import '../features/calculator/calculator_screen.dart';
+import '../features/csat/csat_mode_screen.dart';
 import '../features/planner/planner_screen.dart';
+import '../features/planner/study_planner_hub_screen.dart';
 import '../features/planner/widgets/create_session_sheet.dart';
+import '../features/planner/widgets/weekly_timetable_tab.dart';
 import '../models/csat_schedule.dart';
 import '../models/daily_planner_page.dart';
 import '../models/exam_info.dart';
@@ -17,6 +20,7 @@ import '../services/dnd_service.dart';
 import '../services/timetable_image_picker.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
+import '../theme/app_tokens.dart';
 import '../utils/focus_time_formatter.dart';
 import 'ad_banner_slot.dart';
 
@@ -49,6 +53,7 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   static int _idSequence = 0;
 
+  final ValueNotifier<int> _stateVersion = ValueNotifier<int>(0);
   int _currentIndex = 0;
   List<ExamSession> _sessions = <ExamSession>[
     ExamSession(
@@ -98,6 +103,29 @@ class _AppShellState extends State<AppShell> {
     _loadData();
   }
 
+  @override
+  void didUpdateWidget(covariant AppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isDarkMode != oldWidget.isDarkMode) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _stateVersion.value++;
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _stateVersion.dispose();
+    super.dispose();
+  }
+
+  void _commitState(VoidCallback fn) {
+    setState(fn);
+    _stateVersion.value++;
+  }
+
   Future<void> _loadData() async {
     final loadedSessions = await widget.storage.loadSessions();
     final loadedActiveId =
@@ -110,7 +138,7 @@ class _AppShellState extends State<AppShell> {
     final loadedWeeklyTimetable = await widget.storage.loadWeeklyTimetable();
     final loadedDailyGoalMinutes = await widget.storage.loadDailyGoalMinutes();
     if (!mounted) return;
-    setState(() {
+    _commitState(() {
       _sessions = loadedSessions;
       _activeSessionId = loadedActiveId;
       _studyLogs = loadedLogs;
@@ -131,7 +159,7 @@ class _AppShellState extends State<AppShell> {
 
   Future<void> _selectSession(String sessionId) async {
     if (_activeSessionId == sessionId) return;
-    setState(() => _activeSessionId = sessionId);
+    _commitState(() => _activeSessionId = sessionId);
     await widget.storage.saveActiveSessionId(sessionId);
   }
 
@@ -167,7 +195,7 @@ class _AppShellState extends State<AppShell> {
     );
 
     final updatedSessions = <ExamSession>[..._sessions, newSession];
-    setState(() {
+    _commitState(() {
       _sessions = updatedSessions;
       _activeSessionId = newSession.id;
     });
@@ -181,7 +209,7 @@ class _AppShellState extends State<AppShell> {
         .where((item) => item.id != _activeSession.id)
         .toList(growable: false);
     final nextActiveId = updatedSessions.first.id;
-    setState(() {
+    _commitState(() {
       _sessions = updatedSessions;
       _activeSessionId = nextActiveId;
     });
@@ -193,7 +221,7 @@ class _AppShellState extends State<AppShell> {
     final updatedSessions = _sessions
         .map((item) => item.id == updatedSession.id ? updatedSession : item)
         .toList(growable: false);
-    setState(() => _sessions = updatedSessions);
+    _commitState(() => _sessions = updatedSessions);
     await widget.storage.saveSessions(updatedSessions);
   }
 
@@ -208,18 +236,18 @@ class _AppShellState extends State<AppShell> {
   }
 
   Future<void> _updateUniversityGpa(UniversityGpaData next) async {
-    setState(() => _universityGpa = next);
+    _commitState(() => _universityGpa = next);
     await widget.storage.saveUniversityGpa(next);
   }
 
   Future<void> _updateWeeklyTimetable(WeeklyTimetableStore next) async {
-    setState(() => _weeklyTimetable = next);
+    _commitState(() => _weeklyTimetable = next);
     await widget.storage.saveWeeklyTimetable(next);
   }
 
   Future<void> _updateDailyGoalMinutes(int minutes) async {
     final normalized = minutes.clamp(30, 960);
-    setState(() => _dailyGoalMinutes = normalized);
+    _commitState(() => _dailyGoalMinutes = normalized);
     await widget.storage.saveDailyGoalMinutes(normalized);
   }
 
@@ -295,7 +323,7 @@ class _AppShellState extends State<AppShell> {
     );
     final updatedLogs = <StudyLogEntry>[focusLog, ..._studyLogs];
 
-    setState(() {
+    _commitState(() {
       _dailyFocusSeconds = updatedDaily;
       _sessions = updatedSessions;
       _studyLogs = updatedLogs;
@@ -422,7 +450,7 @@ class _AppShellState extends State<AppShell> {
     );
     final updatedLogs = <StudyLogEntry>[csatLog, ..._studyLogs];
 
-    setState(() {
+    _commitState(() {
       _dailyFocusSeconds = updatedDaily;
       _csatSettings = updatedSettings;
       _studyLogs = updatedLogs;
@@ -440,6 +468,148 @@ class _AppShellState extends State<AppShell> {
     setState(() => _currentIndex = index);
   }
 
+  Future<void> _openCalculatorScreen({required bool universityMode}) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    await Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => ValueListenableBuilder<int>(
+          valueListenable: _stateVersion,
+          builder: (_, _, _) => CalculatorScreen(
+            sessions: _sessions,
+            activeSession: _activeSession,
+            isLoading: _isLoading,
+            onSelectSession: _selectSession,
+            onCreateSession: () => _openCreateSession(),
+            onCreateSessionForYear: (year) =>
+                _openCreateSession(initialSchoolYear: year),
+            onUpdateSessionSchoolYear: _updateActiveSessionSchoolYear,
+            onAddSubject: _addSubject,
+            onUpdateSubject: _updateSubject,
+            universityGpa: _universityGpa,
+            onUpdateUniversityGpa: _updateUniversityGpa,
+            isDarkMode: widget.isDarkMode,
+            onToggleThemeMode: widget.onToggleThemeMode,
+            initialUniversityMode: universityMode,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActiveTabBody(AppPalette palette) {
+    switch (_currentIndex) {
+      case 0:
+        return PlannerScreen(
+          sessions: _sessions,
+          activeSession: _activeSession,
+          selectedDate: _selectedDate,
+          isSelectedDateToday: _isSelectedDateToday,
+          selectedDateFocusSeconds: _selectedDateFocusSeconds,
+          dailyFocusSeconds: _dailyFocusSeconds,
+          clock: widget.clock,
+          dndService: _dndService,
+          autoDndEnabled: _csatSettings.autoDndEnabled,
+          isDarkMode: widget.isDarkMode,
+          onToggleThemeMode: widget.onToggleThemeMode,
+          isLoading: _isLoading,
+          onSaveExamInfo: _saveExamInfo,
+          onDeleteActiveSession: _deleteActiveSession,
+          onAddSubject: _addSubject,
+          onUpdateSubject: _updateSubject,
+          onDeleteSubject: _deleteSubject,
+          onSaveFocusSession: _recordFocusSession,
+          onPrevDate: () => _shiftSelectedDate(-1),
+          onNextDate: () => _shiftSelectedDate(1),
+          onSelectDate: _selectDate,
+          onJumpToday: _jumpToToday,
+          dailyGoalMinutes: _dailyGoalMinutes,
+          onUpdateDailyGoalMinutes: _updateDailyGoalMinutes,
+          onOpenTextbookTab: () => _onTabSelected(2),
+        );
+      case 1:
+        return CsatModeScreen(
+          initialSettings: _csatSettings,
+          dndService: _dndService,
+          clock: widget.clock,
+          embeddedInTab: true,
+          isDarkMode: widget.isDarkMode,
+          onToggleThemeMode: widget.onToggleThemeMode,
+          onUpdateSettings: _updateCsatSettings,
+          onSaveCsatSession: _recordCsatSession,
+        );
+      case 2:
+        return StudyPlannerHubScreen(
+          sessions: _sessions,
+          activeSession: _activeSession,
+          studyLogs: _studyLogs,
+          selectedDate: _selectedDate,
+          isSelectedDateToday: _isSelectedDateToday,
+          dailyPage: _selectedDailyPage,
+          dailyPages: _dailyPages,
+          selectedDateFocusSeconds: _selectedDateFocusSeconds,
+          dailyFocusSeconds: _dailyFocusSeconds,
+          dndService: _dndService,
+          autoDndEnabled: _csatSettings.autoDndEnabled,
+          clock: widget.clock,
+          isDarkMode: widget.isDarkMode,
+          onToggleThemeMode: widget.onToggleThemeMode,
+          isLoading: _isLoading,
+          onSelectSession: _selectSession,
+          onCreateSession: () => _openCreateSession(),
+          onSaveExamInfo: _saveExamInfo,
+          onDeleteActiveSession: _deleteActiveSession,
+          onAddSubject: _addSubject,
+          onUpdateSubject: _updateSubject,
+          onToggleStudyStep: _toggleStudyStep,
+          onDeleteSubject: _deleteSubject,
+          onAddStudyLog: _addStudyLog,
+          onDeleteStudyLog: _deleteStudyLog,
+          onSaveFocusSession: _recordFocusSession,
+          onPrevDate: () => _shiftSelectedDate(-1),
+          onNextDate: () => _shiftSelectedDate(1),
+          onSelectDate: _selectDate,
+          onJumpToday: _jumpToToday,
+          onSaveDailyQuote: _saveDailyQuote,
+          onAddDailyTask: _addDailyTask,
+          onToggleDailyTask: _toggleDailyTask,
+          onDeleteDailyTask: _deleteDailyTask,
+          onToggleDailyTimeSlot: _toggleDailyTimeSlot,
+        );
+      default:
+        return Scaffold(
+          backgroundColor: palette.background,
+          body: SafeArea(
+            bottom: false,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 540),
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.screenHorizontal,
+                    AppSpacing.elementGap,
+                    AppSpacing.screenHorizontal,
+                    24,
+                  ),
+                  children: <Widget>[
+                    WeeklyTimetableTab(
+                      store: _weeklyTimetable,
+                      onChanged: _updateWeeklyTimetable,
+                      imagePicker: widget.timetableImagePicker,
+                      sessions: _sessions,
+                      universityGpa: _universityGpa,
+                      onOpenCalculator: _openCalculatorScreen,
+                      isDarkMode: widget.isDarkMode,
+                      onToggleThemeMode: widget.onToggleThemeMode,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
@@ -448,71 +618,7 @@ class _AppShellState extends State<AppShell> {
       child: Scaffold(
         backgroundColor: palette.background,
         resizeToAvoidBottomInset: false,
-        body: IndexedStack(
-          index: _currentIndex,
-          children: <Widget>[
-            PlannerScreen(
-              sessions: _sessions,
-              activeSession: _activeSession,
-              studyLogs: _studyLogs,
-              selectedDate: _selectedDate,
-              isSelectedDateToday: _isSelectedDateToday,
-              dailyPage: _selectedDailyPage,
-              dailyPages: _dailyPages,
-              selectedDateFocusSeconds: _selectedDateFocusSeconds,
-              dailyFocusSeconds: _dailyFocusSeconds,
-              clock: widget.clock,
-              dndService: _dndService,
-              csatSettings: _csatSettings,
-              isDarkMode: widget.isDarkMode,
-              onToggleThemeMode: widget.onToggleThemeMode,
-              isLoading: _isLoading,
-              onSelectSession: _selectSession,
-              onCreateSession: _openCreateSession,
-              onSaveExamInfo: _saveExamInfo,
-              onDeleteActiveSession: _deleteActiveSession,
-              onAddSubject: _addSubject,
-              onUpdateSubject: _updateSubject,
-              onToggleStudyStep: _toggleStudyStep,
-              onDeleteSubject: _deleteSubject,
-              onAddStudyLog: _addStudyLog,
-              onDeleteStudyLog: _deleteStudyLog,
-              onSaveFocusSession: _recordFocusSession,
-              onPrevDate: () => _shiftSelectedDate(-1),
-              onNextDate: () => _shiftSelectedDate(1),
-              onSelectDate: _selectDate,
-              onJumpToday: _jumpToToday,
-              onSaveDailyQuote: _saveDailyQuote,
-              onAddDailyTask: _addDailyTask,
-              onToggleDailyTask: _toggleDailyTask,
-              onDeleteDailyTask: _deleteDailyTask,
-              onToggleDailyTimeSlot: _toggleDailyTimeSlot,
-              onUpdateCsatSettings: _updateCsatSettings,
-              onSaveCsatSession: _recordCsatSession,
-              weeklyTimetable: _weeklyTimetable,
-              onUpdateWeeklyTimetable: _updateWeeklyTimetable,
-              timetableImagePicker: widget.timetableImagePicker,
-              dailyGoalMinutes: _dailyGoalMinutes,
-              onUpdateDailyGoalMinutes: _updateDailyGoalMinutes,
-            ),
-            CalculatorScreen(
-              sessions: _sessions,
-              activeSession: _activeSession,
-              isLoading: _isLoading,
-              onSelectSession: _selectSession,
-              onCreateSession: () => _openCreateSession(),
-              onCreateSessionForYear: (year) =>
-                  _openCreateSession(initialSchoolYear: year),
-              onUpdateSessionSchoolYear: _updateActiveSessionSchoolYear,
-              onAddSubject: _addSubject,
-              onUpdateSubject: _updateSubject,
-              universityGpa: _universityGpa,
-              onUpdateUniversityGpa: _updateUniversityGpa,
-              isDarkMode: widget.isDarkMode,
-              onToggleThemeMode: widget.onToggleThemeMode,
-            ),
-          ],
-        ),
+        body: _buildActiveTabBody(palette),
         bottomNavigationBar: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
@@ -541,14 +647,28 @@ class _AppShellState extends State<AppShell> {
                   unselectedLabelStyle: AppTextStyles.caption(context),
                   items: const <BottomNavigationBarItem>[
                     BottomNavigationBarItem(
-                      icon: Icon(Icons.fact_check_outlined),
-                      activeIcon: Icon(Icons.fact_check),
-                      label: '시험 회독 플래너',
+                      key: Key('nav_tab_focus'),
+                      icon: Icon(Icons.timer_outlined),
+                      activeIcon: Icon(Icons.timer),
+                      label: '순공',
                     ),
                     BottomNavigationBarItem(
-                      icon: Icon(Icons.calculate_outlined),
-                      activeIcon: Icon(Icons.calculate),
-                      label: '5등급제 내신 계산기',
+                      key: Key('nav_tab_exam'),
+                      icon: Icon(Icons.schedule_outlined),
+                      activeIcon: Icon(Icons.schedule),
+                      label: '시험',
+                    ),
+                    BottomNavigationBarItem(
+                      key: Key('nav_tab_planner'),
+                      icon: Icon(Icons.edit_calendar_outlined),
+                      activeIcon: Icon(Icons.edit_calendar),
+                      label: '플래너',
+                    ),
+                    BottomNavigationBarItem(
+                      key: Key('nav_tab_timetable'),
+                      icon: Icon(Icons.calendar_view_week_outlined),
+                      activeIcon: Icon(Icons.calendar_view_week),
+                      label: '시간표',
                     ),
                   ],
                 ),
