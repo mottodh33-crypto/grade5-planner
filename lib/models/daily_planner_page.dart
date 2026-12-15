@@ -411,3 +411,39 @@ String englishWeekdayShort(DateTime date) {
 DateTime normalizePlannerDate(DateTime date) {
   return DateTime(date.year, date.month, date.day);
 }
+
+/// 해당 날짜가 속한 주의 시작일(일~토 기준 일요일, 월~일 옵션 시 월요일)을 반환한다.
+DateTime weekStartDate(DateTime date, {bool startOnMonday = false}) {
+  final d = normalizePlannerDate(date);
+  final offset = startOnMonday ? (d.weekday - 1) : (d.weekday % 7);
+  return DateTime(d.year, d.month, d.day - offset);
+}
+
+/// 해당 날짜가 속한 한 주 7일의 날짜 목록을 반환한다.
+List<DateTime> weekDatesFor(DateTime date, {bool startOnMonday = false}) {
+  final start = weekStartDate(date, startOnMonday: startOnMonday);
+  return List<DateTime>.generate(
+    7,
+    (index) => DateTime(start.year, start.month, start.day + index),
+    growable: false,
+  );
+}
+
+/// 연중 몇 번째 주차인지(1~53, 1월 1일이 속한 주 = 1)를 계산한다.
+int weekNumberOfYear(DateTime date, {bool startOnMonday = false}) {
+  final firstWeekStart =
+      weekStartDate(DateTime(date.year, 1, 1), startOnMonday: startOnMonday);
+  final thisWeekStart = weekStartDate(date, startOnMonday: startOnMonday);
+  final firstUtc =
+      DateTime.utc(firstWeekStart.year, firstWeekStart.month, firstWeekStart.day);
+  final thisUtc =
+      DateTime.utc(thisWeekStart.year, thisWeekStart.month, thisWeekStart.day);
+  final daysDiff = thisUtc.difference(firstUtc).inDays;
+  return daysDiff < 0 ? 1 : (daysDiff ~/ 7) + 1;
+}
+
+/// 'W01' ~ 'W53' 형식의 주차 코드를 반환한다.
+String formatWeekCode(DateTime date, {bool startOnMonday = false}) {
+  final week = weekNumberOfYear(date, startOnMonday: startOnMonday);
+  return 'W${week.toString().padLeft(2, '0')}';
+}

@@ -18,6 +18,7 @@ import 'widgets/study_log_card.dart';
 import 'widgets/study_log_sheet.dart';
 import 'widgets/study_stats_card.dart';
 import 'widgets/subject_form_sheet.dart';
+import 'widgets/weekly_strip_navigator.dart';
 import 'widgets/yearly_rgb_ring_card.dart';
 
 enum _PlannerHubTab {
@@ -34,11 +35,14 @@ class StudyPlannerHubScreen extends StatefulWidget {
     this.allSubjects = const <StudySubject>[],
     required this.studyLogs,
     required this.selectedDate,
+    this.today,
     required this.isSelectedDateToday,
     required this.dailyPage,
     required this.dailyPages,
     required this.selectedDateFocusSeconds,
     required this.dailyFocusSeconds,
+    this.weekStartOnMonday = false,
+    this.onToggleWeekStartOnMonday,
     this.isDarkMode = true,
     this.onToggleThemeMode,
     required this.isLoading,
@@ -65,11 +69,14 @@ class StudyPlannerHubScreen extends StatefulWidget {
   final List<StudySubject> allSubjects;
   final List<StudyLogEntry> studyLogs;
   final DateTime selectedDate;
+  final DateTime? today;
   final bool isSelectedDateToday;
   final DailyPlannerPage dailyPage;
   final Map<String, DailyPlannerPage> dailyPages;
   final int selectedDateFocusSeconds;
   final Map<String, int> dailyFocusSeconds;
+  final bool weekStartOnMonday;
+  final ValueChanged<bool>? onToggleWeekStartOnMonday;
   final bool isDarkMode;
   final VoidCallback? onToggleThemeMode;
   final bool isLoading;
@@ -494,6 +501,21 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                             children: <Widget>[
                       if (_tab == _PlannerHubTab.daily) ...<Widget>[
                         if (!_isCompactPlannerView) ...<Widget>[
+                          WeeklyStripNavigator(
+                            selectedDate: widget.selectedDate,
+                            today: widget.today ?? DateTime.now(),
+                            dailyPages: widget.dailyPages,
+                            dailyFocusSeconds: widget.dailyFocusSeconds,
+                            studyLogs: widget.studyLogs,
+                            subjects: widget.allSubjects.isNotEmpty
+                                ? widget.allSubjects
+                                : subjects,
+                            startOnMonday: widget.weekStartOnMonday,
+                            onSelectDate: widget.onSelectDate,
+                            onToggleStartOnMonday: (value) =>
+                                widget.onToggleWeekStartOnMonday?.call(value),
+                          ),
+                          const SizedBox(height: AppSpacing.elementGap),
                           YearlyRgbMiniBadge(
                             selectedDate: widget.selectedDate,
                             dailyPages: widget.dailyPages,

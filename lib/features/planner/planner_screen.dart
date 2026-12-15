@@ -45,6 +45,7 @@ class PlannerScreen extends StatefulWidget {
     required this.onJumpToday,
     this.dailyGoalMinutes = 480,
     this.onUpdateDailyGoalMinutes,
+    this.onToggleAutoDnd,
   });
 
   final List<ExamSession> sessions;
@@ -75,6 +76,7 @@ class PlannerScreen extends StatefulWidget {
   final VoidCallback onJumpToday;
   final int dailyGoalMinutes;
   final Future<void> Function(int minutes)? onUpdateDailyGoalMinutes;
+  final Future<void> Function(bool enabled)? onToggleAutoDnd;
 
   @override
   State<PlannerScreen> createState() => _PlannerScreenState();
@@ -138,6 +140,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
           clock: widget.clock,
           dndService: widget.dndService,
           autoDndEnabled: widget.autoDndEnabled,
+          onAutoDndChanged: widget.onToggleAutoDnd,
           onSaveFocus: (elapsedSeconds, segments) => widget.onSaveFocusSession(
             subject,
             elapsedSeconds,

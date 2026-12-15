@@ -3380,6 +3380,207 @@ void main() {
       '09:00~09:30 · 수학Ⅱ (30분)',
     );
   });
+
+  test('weekStartDate, weekDatesFor, weekNumberOfYear, formatWeekCode (일~토 및 월~일)을 검증한다', () {
+    // 2026-01-01 (목) -> 일~토 주간: W01 (2025-12-28 일 ~ 2026-01-03 토)
+    expect(formatWeekCode(DateTime(2026, 1, 1)), 'W01');
+    expect(formatWeekCode(DateTime(2026, 1, 4)), 'W02');
+    expect(weekStartDate(DateTime(2026, 12, 15)), DateTime(2026, 12, 13));
+    expect(formatWeekCode(DateTime(2026, 12, 15)), 'W51');
+
+    final sunSatDates = weekDatesFor(DateTime(2026, 12, 15));
+    expect(sunSatDates.length, 7);
+    expect(sunSatDates.first, DateTime(2026, 12, 13));
+    expect(sunSatDates.last, DateTime(2026, 12, 19));
+    expect(
+      sunSatDates.map(koreanWeekdayShort).toList(),
+      <String>['일', '월', '화', '수', '목', '금', '토'],
+    );
+
+    final monSunDates = weekDatesFor(DateTime(2026, 12, 15), startOnMonday: true);
+    expect(monSunDates.first, DateTime(2026, 12, 14));
+    expect(monSunDates.last, DateTime(2026, 12, 20));
+    expect(
+      monSunDates.map(koreanWeekdayShort).toList(),
+      <String>['월', '화', '수', '목', '금', '토', '일'],
+    );
+  });
+
+  testWidgets('W01 주차 네비게이터(일·월·화·수·목·금·토 스트립, 기록 점, 주간 요약, 월~일 전환)를 360px 양 테마에서 검증한다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    DateTime fixedClock() => DateTime(2026, 12, 15, 10, 0, 0);
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(enableMobileAds: false, clock: fixedClock),
+    );
+    await tester.pumpAndSettle();
+
+    await _goBottomTab(tester, '플래너');
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('weekly_strip_navigator')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('week_code_badge')),
+        matching: find.text('W51'),
+      ),
+      findsOneWidget,
+    );
+    for (var day = 13; day <= 19; day++) {
+      expect(
+        find.byKey(Key('week_day_cell_2026-12-$day')),
+        findsOneWidget,
+      );
+    }
+
+    // 2026-12-15 타임테이블 10분 칸 기록 -> 12/15 요일 점 즉시 표시 확인
+    final gridFinder = find.byKey(const Key('daily_timetable_grid_surface'));
+    await tester.ensureVisible(gridFinder);
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getTopLeft(gridFinder) + const Offset(28, 12));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('week_day_dot_2026-12-15')), findsOneWidget);
+
+    // 주간 요약 펼치기 -> '1 / 7일', '00시간 10분' 및 월~일 전환 영속성 확인
+    await tester.ensureVisible(find.byKey(const Key('week_summary_toggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('week_summary_toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('week_summary_panel')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('week_total_time_text'))).data,
+      '00시간 10분',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('week_recorded_days_text'))).data,
+      '1 / 7일',
+    );
+
+    // 월(14일) 셀 탭 -> 선택 날짜 전환 확인
+    await tester.ensureVisible(find.byKey(const Key('week_day_cell_2026-12-14')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('week_day_cell_2026-12-14')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('planner_full_date_text'))).data,
+      '2026년 12월 14일 (월)',
+    );
+
+    // '<' 이전 주 이동 -> W50
+    await tester.ensureVisible(find.byKey(const Key('week_prev_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('week_prev_button')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('week_code_badge')),
+        matching: find.text('W50'),
+      ),
+      findsOneWidget,
+    );
+
+    // 일~토 -> 월~일 전환 후 앱 재시작 영속성 확인
+    await tester.tap(find.byKey(const Key('week_start_day_toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('월~일'), findsOneWidget);
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        key: UniqueKey(),
+        enableMobileAds: false,
+        clock: fixedClock,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _goBottomTab(tester, '플래너');
+    await tester.ensureVisible(find.byKey(const Key('week_summary_toggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('week_summary_toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('월~일'), findsOneWidget);
+
+    // 라이트 모드 전환 후 360px 무오버플로우 확인
+    await tester.ensureVisible(find.byKey(const Key('planner_toggle_theme_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('planner_toggle_theme_button')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('순공 타이머 상단 배너의 방해금지 자동 전환 1탭 ON/OFF 토글 및 영속성을 360px에서 검증한다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final fakeDnd = _FakeDndService(DndAvailability.granted);
+    await tester.pumpWidget(
+      Grade5PlannerApp(enableMobileAds: false, dndService: fakeDnd),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const Key('quick_add_subject_국어')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('quick_add_subject_국어')));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const Key('hero_quick_focus_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('hero_quick_focus_button')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // 초기 상태: 자동 ON + 방해금지 활성화
+    expect(fakeDnd.isDndActive, isTrue);
+    expect(find.byKey(const Key('focus_dnd_toggle_button')), findsOneWidget);
+    expect(find.text('자동 ON'), findsOneWidget);
+
+    // 1탭으로 자동 OFF -> 즉시 방해금지 해제 및 로컬 설정 저장
+    await tester.tap(find.byKey(const Key('focus_dnd_toggle_button')));
+    await tester.pumpAndSettle();
+    expect(fakeDnd.isDndActive, isFalse);
+    expect(find.text('자동 OFF'), findsOneWidget);
+    expect(find.text('방해금지 자동 전환이 꺼져 있습니다'), findsOneWidget);
+
+    final prefs = await SharedPreferences.getInstance();
+    final savedCsat =
+        await PlannerStorage(preferences: prefs).loadCsatSettings();
+    expect(savedCsat.autoDndEnabled, isFalse);
+
+    // 앱 재시작 후에도 autoDndEnabled == false 유지 확인 후 다시 자동 ON 복구
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        key: UniqueKey(),
+        enableMobileAds: false,
+        dndService: fakeDnd,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('hero_quick_focus_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('hero_quick_focus_button')));
+    await tester.pumpAndSettle();
+
+    expect(fakeDnd.isDndActive, isFalse);
+    expect(find.text('자동 OFF'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('focus_dnd_toggle_button')));
+    await tester.pumpAndSettle();
+    expect(fakeDnd.isDndActive, isTrue);
+    expect(find.text('자동 ON'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _FakeTimetableImagePicker implements TimetableImagePicker {

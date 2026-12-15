@@ -35,6 +35,7 @@ class FocusTimerScreen extends StatefulWidget {
     this.clock,
     this.dndService,
     this.autoDndEnabled = true,
+    this.onAutoDndChanged,
   });
 
   final StudySubject subject;
@@ -45,6 +46,7 @@ class FocusTimerScreen extends StatefulWidget {
   final DateTime Function()? clock;
   final DndService? dndService;
   final bool autoDndEnabled;
+  final Future<void> Function(bool enabled)? onAutoDndChanged;
 
   @override
   State<FocusTimerScreen> createState() => _FocusTimerScreenState();
@@ -70,6 +72,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
 
   DndAvailability _dndAvailability = DndAvailability.unsupported;
   bool _dndActive = false;
+  late bool _autoDndEnabled;
 
   DndService get _dnd => widget.dndService ?? const PlatformDndService();
 
@@ -92,6 +95,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
   @override
   void initState() {
     super.initState();
+    _autoDndEnabled = widget.autoDndEnabled;
     WidgetsBinding.instance.addObserver(this);
     _runningStartedAt = _now();
     _uiTicker = Timer.periodic(const Duration(milliseconds: 250), (_) {
@@ -100,6 +104,16 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
       }
     });
     unawaited(_syncDnd(refreshAvailability: true));
+  }
+
+  @override
+  void didUpdateWidget(covariant FocusTimerScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.autoDndEnabled != oldWidget.autoDndEnabled &&
+        _autoDndEnabled != widget.autoDndEnabled) {
+      _autoDndEnabled = widget.autoDndEnabled;
+      unawaited(_syncDnd());
+    }
   }
 
   @override
@@ -121,7 +135,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
       setState(() => _dndAvailability = availability);
     }
 
-    final shouldActivate = widget.autoDndEnabled &&
+    final shouldActivate = _autoDndEnabled &&
         _dndAvailability == DndAvailability.granted &&
         _isRunning &&
         !_isSaving;
@@ -146,6 +160,15 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
   Future<void> _openDndSettings() async {
     HapticFeedback.lightImpact();
     await _dnd.openPolicyAccessSettings();
+  }
+
+  Future<void> _toggleAutoDnd() async {
+    if (_isSaving) return;
+    final next = !_autoDndEnabled;
+    HapticFeedback.selectionClick();
+    setState(() => _autoDndEnabled = next);
+    await widget.onAutoDndChanged?.call(next);
+    await _syncDnd(refreshAvailability: next);
   }
 
   @override
@@ -378,9 +401,10 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
                         const SizedBox(height: AppSpacing.elementGap),
                         _FocusDndBanner(
                           availability: _dndAvailability,
-                          autoDndEnabled: widget.autoDndEnabled,
+                          autoDndEnabled: _autoDndEnabled,
                           dndActive: _dndActive,
                           onOpenSettings: _openDndSettings,
+                          onToggleAutoDnd: _toggleAutoDnd,
                         ),
                         if (_showAutoPausedBanner) ...<Widget>[
                           const SizedBox(height: AppSpacing.elementGap),
@@ -557,12 +581,14 @@ class _FocusDndBanner extends StatelessWidget {
     required this.autoDndEnabled,
     required this.dndActive,
     required this.onOpenSettings,
+    required this.onToggleAutoDnd,
   });
 
   final DndAvailability availability;
   final bool autoDndEnabled;
   final bool dndActive;
   final VoidCallback onOpenSettings;
+  final VoidCallback onToggleAutoDnd;
 
   @override
   Widget build(BuildContext context) {
@@ -603,44 +629,98 @@ class _FocusDndBanner extends StatelessWidget {
           width: 1,
         ),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Icon(
-            Icons.do_not_disturb_on_outlined,
-            size: 18,
-            color: palette.primary,
-          ),
-          const SizedBox(width: AppSpacing.elementGap),
-          Expanded(
-            child: Text(
-              message,
-              style: AppTextStyles.caption(context).copyWith(
-                color: highlightBorder
-                    ? palette.textPrimary
-                    : palette.textSecondary,
-                fontWeight: highlightBorder ? FontWeight.w600 : FontWeight.w400,
+          Row(
+            children: <Widget>[
+              Icon(
+                autoDndEnabled
+                    ? Icons.do_not_disturb_on_outlined
+                    : Icons.notifications_active_outlined,
+                size: 18,
+                color: autoDndEnabled ? palette.primary : palette.textMuted,
               ),
-            ),
+              const SizedBox(width: AppSpacing.elementGap),
+              Expanded(
+                child: Text(
+                  message,
+                  style: AppTextStyles.caption(context).copyWith(
+                    color: highlightBorder
+                        ? palette.textPrimary
+                        : palette.textSecondary,
+                    fontWeight:
+                        highlightBorder ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Semantics(
+                toggled: autoDndEnabled,
+                button: true,
+                label: '방해금지 자동 전환',
+                child: Material(
+                  color: autoDndEnabled ? palette.primary : palette.background,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: const Key('focus_dnd_toggle_button'),
+                    onTap: onToggleAutoDnd,
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                        border: Border.all(
+                          color: autoDndEnabled
+                              ? palette.primary
+                              : palette.border,
+                          width: 1,
+                        ),
+                      ),
+                      child: Text(
+                        autoDndEnabled ? '자동 ON' : '자동 OFF',
+                        style: AppTextStyles.caption(context).copyWith(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: autoDndEnabled
+                              ? palette.onPrimary
+                              : palette.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
           if (showPermissionAction) ...<Widget>[
-            const SizedBox(width: 8),
-            Material(
-              color: palette.primaryTint,
-              borderRadius: BorderRadius.circular(AppRadius.pill),
-              child: InkWell(
-                key: const Key('focus_dnd_permission_button'),
-                onTap: onOpenSettings,
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Material(
+                color: palette.primaryTint,
                 borderRadius: BorderRadius.circular(AppRadius.pill),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  child: Text(
-                    '권한 설정',
-                    style: AppTextStyles.caption(context).copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: palette.primary,
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const Key('focus_dnd_permission_button'),
+                  onTap: onOpenSettings,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    child: Text(
+                      '권한 설정',
+                      style: AppTextStyles.caption(context).copyWith(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: palette.primary,
+                      ),
                     ),
                   ),
                 ),

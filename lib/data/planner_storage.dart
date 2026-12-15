@@ -31,6 +31,7 @@ class PlannerStorage {
   static const String universityGpaKey = 'university_gpa_v1';
   static const String weeklyTimetableKey = 'weekly_timetable_v1';
   static const String dailyGoalMinutesKey = 'daily_focus_goal_minutes_v1';
+  static const String weekStartOnMondayKey = 'week_start_on_monday_v1';
 
   static const String defaultSessionId = 'session_default';
   static const int defaultDailyGoalMinutes = 480;
@@ -361,5 +362,16 @@ class PlannerStorage {
   Future<void> saveDailyGoalMinutes(int minutes) async {
     final prefs = await _prefs();
     await prefs.setInt(dailyGoalMinutesKey, minutes.clamp(30, 960));
+  }
+
+  /// 기본값은 false(일·월·화·수·목·금·토)이며, true일 경우 월~일 주간을 사용한다.
+  Future<bool> loadWeekStartOnMonday() async {
+    final prefs = await _prefs();
+    return prefs.getBool(weekStartOnMondayKey) ?? false;
+  }
+
+  Future<void> saveWeekStartOnMonday(bool value) async {
+    final prefs = await _prefs();
+    await prefs.setBool(weekStartOnMondayKey, value);
   }
 }

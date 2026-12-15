@@ -70,6 +70,7 @@ class _AppShellState extends State<AppShell> {
   UniversityGpaData _universityGpa = const UniversityGpaData();
   WeeklyTimetableStore _weeklyTimetable = const WeeklyTimetableStore();
   int _dailyGoalMinutes = PlannerStorage.defaultDailyGoalMinutes;
+  bool _weekStartOnMonday = false;
   late DateTime _selectedDate;
   bool _isLoading = true;
 
@@ -156,6 +157,7 @@ class _AppShellState extends State<AppShell> {
     final loadedUniversityGpa = await widget.storage.loadUniversityGpa();
     final loadedWeeklyTimetable = await widget.storage.loadWeeklyTimetable();
     final loadedDailyGoalMinutes = await widget.storage.loadDailyGoalMinutes();
+    final loadedWeekStartOnMonday = await widget.storage.loadWeekStartOnMonday();
     if (!mounted) return;
     _commitState(() {
       _sessions = loadedSessions;
@@ -167,6 +169,7 @@ class _AppShellState extends State<AppShell> {
       _universityGpa = loadedUniversityGpa;
       _weeklyTimetable = loadedWeeklyTimetable;
       _dailyGoalMinutes = loadedDailyGoalMinutes;
+      _weekStartOnMonday = loadedWeekStartOnMonday;
       _isLoading = false;
     });
   }
@@ -455,6 +458,17 @@ class _AppShellState extends State<AppShell> {
     await widget.storage.saveCsatSettings(updated);
   }
 
+  Future<void> _setAutoDndEnabled(bool enabled) async {
+    if (_csatSettings.autoDndEnabled == enabled) return;
+    await _updateCsatSettings(_csatSettings.copyWith(autoDndEnabled: enabled));
+  }
+
+  Future<void> _updateWeekStartOnMonday(bool startOnMonday) async {
+    if (_weekStartOnMonday == startOnMonday) return;
+    _commitState(() => _weekStartOnMonday = startOnMonday);
+    await widget.storage.saveWeekStartOnMonday(startOnMonday);
+  }
+
   Future<void> _recordCsatSession(
     CsatPeriod period,
     int elapsedSeconds,
@@ -557,6 +571,7 @@ class _AppShellState extends State<AppShell> {
           onJumpToday: _jumpToToday,
           dailyGoalMinutes: _dailyGoalMinutes,
           onUpdateDailyGoalMinutes: _updateDailyGoalMinutes,
+          onToggleAutoDnd: _setAutoDndEnabled,
         );
       case 1:
         return CsatModeScreen(
@@ -576,11 +591,14 @@ class _AppShellState extends State<AppShell> {
           allSubjects: _allSubjectsAcrossSessions,
           studyLogs: _studyLogs,
           selectedDate: _selectedDate,
+          today: _now(),
           isSelectedDateToday: _isSelectedDateToday,
           dailyPage: _selectedDailyPage,
           dailyPages: _dailyPages,
           selectedDateFocusSeconds: _selectedDateFocusSeconds,
           dailyFocusSeconds: _dailyFocusSeconds,
+          weekStartOnMonday: _weekStartOnMonday,
+          onToggleWeekStartOnMonday: _updateWeekStartOnMonday,
           isDarkMode: widget.isDarkMode,
           onToggleThemeMode: widget.onToggleThemeMode,
           isLoading: _isLoading,
