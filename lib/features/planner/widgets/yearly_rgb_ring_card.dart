@@ -285,7 +285,7 @@ class YearlyRgbMiniBadge extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${recordedDays.length} / $totalDays일 · 오늘 색 ${formatHexRgb(todayColor)}',
+                        '${recordedDays.length} / $totalDays일 기록',
                         key: const Key('planner_rgb_mini_count'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -298,12 +298,35 @@ class YearlyRgbMiniBadge extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Container(
-                  width: 12,
-                  height: 12,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: todayColor,
-                    shape: BoxShape.circle,
+                    color: palette.background,
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
                     border: Border.all(color: palette.border, width: 1),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        '오늘의 색',
+                        style: AppTextStyles.caption(context).copyWith(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Container(
+                        width: 11,
+                        height: 11,
+                        decoration: BoxDecoration(
+                          color: todayColor,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: palette.border, width: 0.8),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -438,11 +461,12 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
       safeInspectedDay,
       totalDays: totalDays,
     );
-    final isInspectedRecorded = recordedDays.contains(safeInspectedDay);
 
     final selectedYearSame = widget.selectedDate.year == _displayYear;
     final selectedDayRecorded =
         selectedYearSame && recordedDays.contains(dayOfYear(widget.selectedDate));
+    final isInspectingSelectedDay =
+        selectedYearSame && safeInspectedDay == dayOfYear(widget.selectedDate);
 
     final monthlyCounts = computeMonthlyStudyCounts(
       year: _displayYear,
@@ -506,103 +530,180 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
             ],
           ),
           const SizedBox(height: AppSpacing.sectionGap),
-          Center(
-            child: GestureDetector(
-              key: const Key('rgb_wheel_gesture_area'),
-              onTapUp: (details) => _handleWheelTap(details, totalDays),
-              child: SizedBox(
-                width: _wheelSize,
-                height: _wheelSize,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: <Widget>[
-                    Positioned.fill(
-                      child: RepaintBoundary(
-                        child: CustomPaint(
-                          painter: YearlyRgbWheelPainter(
-                            year: _displayYear,
-                            totalDays: totalDays,
-                            recordedDays: recordedDays,
-                            trackColor: palette.surfaceElevated,
-                            tickColor: palette.textMuted,
-                            selectedDotColor: palette.textPrimary,
-                            inspectedDayOfYear: safeInspectedDay,
-                            ringWidth: 16,
-                            showQuarterTicks: false,
-                            showMonthLabels: true,
+          SizedBox(
+            width: double.infinity,
+            child: Stack(
+              alignment: Alignment.center,
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: GestureDetector(
+                    key: const Key('rgb_wheel_gesture_area'),
+                    onTapUp: (details) => _handleWheelTap(details, totalDays),
+                    child: SizedBox(
+                      width: _wheelSize,
+                      height: _wheelSize,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: <Widget>[
+                          Positioned.fill(
+                            child: RepaintBoundary(
+                              child: CustomPaint(
+                                painter: YearlyRgbWheelPainter(
+                                  year: _displayYear,
+                                  totalDays: totalDays,
+                                  recordedDays: recordedDays,
+                                  trackColor: palette.surfaceElevated,
+                                  tickColor: palette.textMuted,
+                                  selectedDotColor: palette.textPrimary,
+                                  inspectedDayOfYear: safeInspectedDay,
+                                  ringWidth: 16,
+                                  showQuarterTicks: false,
+                                  showMonthLabels: true,
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
+                          IgnorePointer(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 44,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      '$recordedCount / $totalDays일',
+                                      key: const Key('rgb_ring_count_text'),
+                                      style: AppTextStyles.displayNumeric(
+                                        context,
+                                      ).copyWith(fontSize: 22),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    percentText,
+                                    style: AppTextStyles.tabular(
+                                      AppTextStyles.caption(context).copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: isYearCompleted
+                                            ? palette.primary
+                                            : palette.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  if (isYearCompleted)
+                                    Container(
+                                      key: const Key(
+                                        'rgb_ring_completed_badge',
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: palette.primaryTint,
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadius.pill,
+                                        ),
+                                        border: Border.all(
+                                          color: palette.primary,
+                                          width: 1,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        '$totalDays일 RGB 완성!',
+                                        style: AppTextStyles.caption(context)
+                                            .copyWith(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: palette.primary,
+                                        ),
+                                      ),
+                                    )
+                                  else
+                                    Text(
+                                      '중복 없는 $totalDays색',
+                                      style: AppTextStyles.caption(context)
+                                          .copyWith(
+                                        fontSize: 10,
+                                        color: palette.textMuted,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    IgnorePointer(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 44),
-                        child: Column(
+                  ),
+                ),
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  child: Material(
+                    color: palette.background,
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      key: const Key('rgb_today_color_pill'),
+                      onTap: widget.onSelectDate != null
+                          ? () {
+                              HapticFeedback.lightImpact();
+                              widget.onSelectDate?.call(inspectedDate);
+                            }
+                          : null,
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                          border: Border.all(color: palette.border, width: 1),
+                        ),
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: <Widget>[
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                '$recordedCount / $totalDays일',
-                                key: const Key('rgb_ring_count_text'),
-                                style: AppTextStyles.displayNumeric(context)
-                                    .copyWith(fontSize: 22),
+                            Container(
+                              key: const Key('rgb_today_color_dot'),
+                              width: 11,
+                              height: 11,
+                              decoration: BoxDecoration(
+                                color: inspectedColor,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: palette.border,
+                                  width: 0.8,
+                                ),
                               ),
                             ),
-                            const SizedBox(height: 2),
+                            const SizedBox(width: 5),
                             Text(
-                              percentText,
+                              isInspectingSelectedDay
+                                  ? '오늘의 색'
+                                  : '${inspectedDate.month}/${inspectedDate.day}',
+                              key: const Key('rgb_today_color_label'),
                               style: AppTextStyles.tabular(
                                 AppTextStyles.caption(context).copyWith(
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w700,
-                                  color: isYearCompleted
-                                      ? palette.primary
-                                      : palette.textSecondary,
+                                  color: palette.textPrimary,
                                 ),
                               ),
                             ),
-                            const SizedBox(height: 6),
-                            if (isYearCompleted)
-                              Container(
-                                key: const Key('rgb_ring_completed_badge'),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: palette.primaryTint,
-                                  borderRadius:
-                                      BorderRadius.circular(AppRadius.pill),
-                                  border: Border.all(
-                                    color: palette.primary,
-                                    width: 1,
-                                  ),
-                                ),
-                                child: Text(
-                                  '$totalDays일 RGB 완성!',
-                                  style:
-                                      AppTextStyles.caption(context).copyWith(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    color: palette.primary,
-                                  ),
-                                ),
-                              )
-                            else
-                              Text(
-                                '중복 없는 $totalDays색',
-                                style: AppTextStyles.caption(context).copyWith(
-                                  fontSize: 10,
-                                  color: palette.textMuted,
-                                ),
-                              ),
                           ],
                         ),
                       ),
                     ),
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
           const SizedBox(height: AppSpacing.sectionGap),
@@ -638,114 +739,6 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
                     highlight: bestMonth != null,
                   ),
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpacing.elementGap),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: palette.background,
-              borderRadius: BorderRadius.circular(AppRadius.control),
-              border: Border.all(color: palette.border, width: 1),
-            ),
-            child: Row(
-              children: <Widget>[
-                Container(
-                  width: 28,
-                  height: 28,
-                  decoration: BoxDecoration(
-                    color: inspectedColor,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: palette.border, width: 1),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        '${inspectedDate.month}월 ${inspectedDate.day}일 ($safeInspectedDay번째 고유 색)',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.tabular(
-                          AppTextStyles.bodySemiBold(context)
-                              .copyWith(fontSize: 13),
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${formatHexRgb(inspectedColor)} · ${formatRgbChannels(inspectedColor)}',
-                        key: const Key('rgb_selected_day_color_code'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.tabular(
-                          AppTextStyles.caption(context),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isInspectedRecorded
-                        ? palette.primaryTint
-                        : palette.surface,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                    border: Border.all(
-                      color: isInspectedRecorded
-                          ? palette.primary
-                          : palette.border,
-                      width: 1,
-                    ),
-                  ),
-                  child: Text(
-                    isInspectedRecorded ? '채워짐' : '미기록',
-                    style: AppTextStyles.caption(context).copyWith(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: isInspectedRecorded
-                          ? palette.primary
-                          : palette.textSecondary,
-                    ),
-                  ),
-                ),
-                if (widget.onSelectDate != null) ...<Widget>[
-                  const SizedBox(width: 6),
-                  Material(
-                    color: palette.surfaceElevated,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                    child: InkWell(
-                      key: const Key('rgb_jump_inspected_date'),
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        widget.onSelectDate?.call(inspectedDate);
-                      },
-                      borderRadius: BorderRadius.circular(AppRadius.pill),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        child: Text(
-                          '이동',
-                          style: AppTextStyles.caption(context).copyWith(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: palette.textPrimary,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
               ],
             ),
           ),

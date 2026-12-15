@@ -1752,14 +1752,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 통계 탭 진입 -> 0 / 365일, 미기록 확인
+    // 통계 탭 진입 -> 0 / 365일, '오늘의 색' 배지(HEX 코드 미표시) 확인
     await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
     expect(find.byKey(const Key('yearly_rgb_ring_card')), findsOneWidget);
     expect(
       tester.widget<Text>(find.byKey(const Key('rgb_ring_count_text'))).data,
       '0 / 365일',
     );
-    expect(find.text('미기록'), findsOneWidget);
+    expect(find.byKey(const Key('rgb_today_color_pill')), findsOneWidget);
+    expect(find.text('오늘의 색'), findsOneWidget);
+    expect(find.byKey(const Key('rgb_selected_day_color_code')), findsNothing);
+    expect(find.textContaining('#'), findsNothing);
 
     // '오늘 플래너 기록하고 색 채우기' CTA -> 플래너 탭 이동
     await tester.ensureVisible(find.byKey(const Key('rgb_go_to_planner_button')));
@@ -1769,6 +1772,8 @@ void main() {
 
     expect(find.byKey(const Key('planner_rgb_mini_badge')), findsOneWidget);
     expect(find.textContaining('0 / 365일'), findsOneWidget);
+    expect(find.text('오늘의 색'), findsOneWidget);
+    expect(find.textContaining('#'), findsNothing);
 
     // 타임테이블 10분 칸 1개 클릭 -> 미니 배지 즉시 1 / 365일 반영
     final gridFinder = find.byKey(const Key('daily_timetable_grid_surface'));
@@ -1778,7 +1783,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('1 / 365일'), findsOneWidget);
 
-    // 미니 배지 탭 -> 통계 탭 복귀 후 1 / 365일 및 채워짐 확인
+    // 미니 배지 탭 -> 통계 탭 복귀 후 1 / 365일 및 오늘의 색 확인
     await tester.ensureVisible(find.byKey(const Key('planner_rgb_mini_badge')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('planner_rgb_mini_badge')));
@@ -1787,7 +1792,7 @@ void main() {
       tester.widget<Text>(find.byKey(const Key('rgb_ring_count_text'))).data,
       '1 / 365일',
     );
-    expect(find.text('채워짐'), findsOneWidget);
+    expect(find.text('오늘의 색'), findsOneWidget);
 
     // 휠 탭 인터랙션으로 다른 날짜 색상 검사 및 연도 전환
     final wheelArea = find.byKey(const Key('rgb_wheel_gesture_area'));
@@ -1795,7 +1800,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tapAt(tester.getCenter(wheelArea) + const Offset(75, 0));
     await tester.pumpAndSettle();
-    expect(find.text('미기록'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('rgb_today_color_label'))).data,
+      isNot('오늘의 색'),
+    );
+    expect(find.textContaining('#'), findsNothing);
 
     await tester.ensureVisible(find.byKey(const Key('rgb_ring_prev_year')));
     await tester.pumpAndSettle();
