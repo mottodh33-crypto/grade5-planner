@@ -7,23 +7,35 @@ import '../../../theme/app_colors.dart';
 import '../../../theme/app_text_styles.dart';
 import '../../../theme/app_tokens.dart';
 
-/// 일간 스터디 플래너 좌측 TASKS 목록에 새 할 일을 추가하는 바텀시트.
+/// 일간 스터디 플래너 좌측 과목별 TO DO 목록에 할 일을 추가하거나 수정하는 바텀시트.
 Future<DailyTaskItem?> showDailyTaskSheet(
   BuildContext context, {
   required List<StudySubject> subjects,
+  DailyTaskItem? initialTask,
+  String? initialSubjectId,
 }) {
   return showModalBottomSheet<DailyTaskItem>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (context) => _DailyTaskSheet(subjects: subjects),
+    builder: (context) => _DailyTaskSheet(
+      subjects: subjects,
+      initialTask: initialTask,
+      initialSubjectId: initialSubjectId,
+    ),
   );
 }
 
 class _DailyTaskSheet extends StatefulWidget {
-  const _DailyTaskSheet({required this.subjects});
+  const _DailyTaskSheet({
+    required this.subjects,
+    this.initialTask,
+    this.initialSubjectId,
+  });
 
   final List<StudySubject> subjects;
+  final DailyTaskItem? initialTask;
+  final String? initialSubjectId;
 
   @override
   State<_DailyTaskSheet> createState() => _DailyTaskSheetState();
@@ -40,32 +52,42 @@ class _DailyTaskSheetState extends State<_DailyTaskSheet> {
   ];
 
   late final TextEditingController _tagController;
-  final TextEditingController _titleController = TextEditingController();
+  late final TextEditingController _titleController;
+  late String _selectedSubjectId;
   String? _validationError;
-
-  List<String> get _tagSuggestions {
-    final seen = <String>{};
-    final result = <String>[];
-    for (final subject in widget.subjects) {
-      final trimmed = subject.name.trim();
-      if (trimmed.isNotEmpty && seen.add(trimmed)) {
-        result.add(trimmed);
-      }
-    }
-    for (final tag in _fallbackTags) {
-      if (seen.add(tag)) {
-        result.add(tag);
-      }
-    }
-    return result;
-  }
 
   @override
   void initState() {
     super.initState();
-    final initialTag =
-        widget.subjects.isNotEmpty ? widget.subjects.first.name.trim() : '';
-    _tagController = TextEditingController(text: initialTag);
+    final initial = widget.initialTask;
+    _titleController = TextEditingController(text: initial?.title ?? '');
+
+    if (initial != null) {
+      var matchedId = initial.subjectId;
+      if (matchedId.isEmpty && initial.subjectTag.trim().isNotEmpty) {
+        final byName = widget.subjects.where(
+          (s) => s.name.trim() == initial.subjectTag.trim(),
+        );
+        if (byName.isNotEmpty) {
+          matchedId = byName.first.id;
+        }
+      }
+      _selectedSubjectId = matchedId;
+      _tagController = TextEditingController(text: initial.subjectTag);
+    } else if (widget.initialSubjectId != null &&
+        widget.subjects.any((s) => s.id == widget.initialSubjectId)) {
+      final matched =
+          widget.subjects.firstWhere((s) => s.id == widget.initialSubjectId);
+      _selectedSubjectId = matched.id;
+      _tagController = TextEditingController(text: matched.name.trim());
+    } else if (widget.subjects.isNotEmpty) {
+      _selectedSubjectId = widget.subjects.first.id;
+      _tagController =
+          TextEditingController(text: widget.subjects.first.name.trim());
+    } else {
+      _selectedSubjectId = '';
+      _tagController = TextEditingController();
+    }
   }
 
   @override
@@ -75,10 +97,34 @@ class _DailyTaskSheetState extends State<_DailyTaskSheet> {
     super.dispose();
   }
 
-  void _selectTag(String tag) {
+  void _selectSubject(StudySubject subject) {
     HapticFeedback.lightImpact();
     setState(() {
-      _tagController.text = tag;
+      if (_selectedSubjectId == subject.id) {
+        _selectedSubjectId = '';
+        _tagController.text = '';
+      } else {
+        _selectedSubjectId = subject.id;
+        _tagController.text = subject.name.trim();
+      }
+      _validationError = null;
+    });
+  }
+
+  void _selectFallbackTag(String tag) {
+    HapticFeedback.lightImpact();
+    setState(() {
+      _selectedSubjectId = '';
+      _tagController.text = _tagController.text.trim() == tag ? '' : tag;
+      _validationError = null;
+    });
+  }
+
+  void _clearTag() {
+    HapticFeedback.lightImpact();
+    setState(() {
+      _selectedSubjectId = '';
+      _tagController.text = '';
       _validationError = null;
     });
   }
@@ -92,13 +138,48 @@ class _DailyTaskSheetState extends State<_DailyTaskSheet> {
       return;
     }
 
-    _taskSeq += 1;
-    final tag = _tagController.text.trim();
     HapticFeedback.lightImpact();
+    final typedTag = _tagController.text.trim();
+    var resolvedSubjectId = _selectedSubjectId;
+    var resolvedTag = typedTag;
+    if (resolvedSubjectId.isNotEmpty) {
+      final matches = widget.subjects.where((s) => s.id == resolvedSubjectId);
+      if (matches.isNotEmpty) {
+        final subjectName = matches.first.name.trim();
+        if (resolvedTag.isEmpty) {
+          resolvedTag = subjectName;
+        } else if (resolvedTag != subjectName) {
+          resolvedSubjectId = '';
+        }
+      } else {
+        resolvedSubjectId = '';
+      }
+    } else if (resolvedTag.isNotEmpty) {
+      final matches =
+          widget.subjects.where((s) => s.name.trim() == resolvedTag);
+      if (matches.isNotEmpty) {
+        resolvedSubjectId = matches.first.id;
+      }
+    }
+
+    final existing = widget.initialTask;
+    if (existing != null) {
+      Navigator.of(context).pop(
+        existing.copyWith(
+          subjectId: resolvedSubjectId,
+          subjectTag: resolvedTag,
+          title: title,
+        ),
+      );
+      return;
+    }
+
+    _taskSeq += 1;
     Navigator.of(context).pop(
       DailyTaskItem(
         id: 'task_${DateTime.now().microsecondsSinceEpoch}_$_taskSeq',
-        subjectTag: tag,
+        subjectId: resolvedSubjectId,
+        subjectTag: resolvedTag,
         title: title,
         isDone: false,
       ),
@@ -111,7 +192,8 @@ class _DailyTaskSheetState extends State<_DailyTaskSheet> {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final maxHeight = MediaQuery.sizeOf(context).height * 0.9;
     final currentTag = _tagController.text.trim();
-    final suggestions = _tagSuggestions;
+    final isEditing = widget.initialTask != null;
+    final hasSubjects = widget.subjects.isNotEmpty;
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: maxHeight),
@@ -125,26 +207,37 @@ class _DailyTaskSheetState extends State<_DailyTaskSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Text('오늘의 할 일 추가', style: AppTextStyles.title(context)),
+                Text(
+                  isEditing ? '할 일 수정' : '오늘의 할 일 추가',
+                  style: AppTextStyles.title(context),
+                ),
                 const SizedBox(height: AppSpacing.sectionGap),
-                Text('과목 태그 (선택)', style: AppTextStyles.bodySemiBold(context)),
+                Text('과목 형광펜 (선택)', style: AppTextStyles.bodySemiBold(context)),
                 const SizedBox(height: AppSpacing.elementGap),
                 Wrap(
-                  spacing: AppSpacing.elementGap,
-                  runSpacing: AppSpacing.elementGap,
+                  spacing: 8,
+                  runSpacing: 8,
                   children: <Widget>[
-                    for (final tag in suggestions)
-                      _TagChoiceChip(
-                        key: Key('task_tag_$tag'),
-                        label: tag,
-                        selected: currentTag == tag,
-                        onTap: () => _selectTag(currentTag == tag ? '' : tag),
+                    for (final subject in widget.subjects)
+                      _SubjectHighlighterChip(
+                        key: Key('task_subject_${subject.id}'),
+                        subject: subject,
+                        selected: _selectedSubjectId == subject.id,
+                        onTap: () => _selectSubject(subject),
                       ),
+                    if (!hasSubjects)
+                      for (final tag in _fallbackTags)
+                        _TagChoiceChip(
+                          key: Key('task_tag_$tag'),
+                          label: tag,
+                          selected: currentTag == tag,
+                          onTap: () => _selectFallbackTag(tag),
+                        ),
                     _TagChoiceChip(
                       key: const Key('task_tag_none'),
                       label: '태그 없음',
-                      selected: currentTag.isEmpty,
-                      onTap: () => _selectTag(''),
+                      selected: _selectedSubjectId.isEmpty && currentTag.isEmpty,
+                      onTap: _clearTag,
                     ),
                   ],
                 ),
@@ -155,12 +248,21 @@ class _DailyTaskSheetState extends State<_DailyTaskSheet> {
                   style: AppTextStyles.body(context),
                   scrollPadding: const EdgeInsets.only(bottom: 120),
                   textInputAction: TextInputAction.next,
-                  maxLength: 8,
+                  maxLength: 14,
                   decoration: const InputDecoration(
-                    hintText: '직접 입력 (예: 수학, 온클)',
+                    hintText: '직접 입력 (예: 수학Ⅱ, 온클)',
                     counterText: '',
                   ),
-                  onChanged: (_) => setState(() => _validationError = null),
+                  onChanged: (value) {
+                    setState(() {
+                      _validationError = null;
+                      final trimmed = value.trim();
+                      final matches = widget.subjects
+                          .where((s) => s.name.trim() == trimmed);
+                      _selectedSubjectId =
+                          matches.isNotEmpty ? matches.first.id : '';
+                    });
+                  },
                 ),
                 const SizedBox(height: AppSpacing.sectionGap),
                 Text('할 일 내용', style: AppTextStyles.bodySemiBold(context)),
@@ -226,13 +328,74 @@ class _DailyTaskSheetState extends State<_DailyTaskSheet> {
                       child: FilledButton(
                         key: const Key('save_daily_task_button'),
                         onPressed: _submit,
-                        child: const Text('추가'),
+                        child: Text(isEditing ? '저장' : '추가'),
                       ),
                     ),
                   ],
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SubjectHighlighterChip extends StatelessWidget {
+  const _SubjectHighlighterChip({
+    super.key,
+    required this.subject,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final StudySubject subject;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final fillColor = AppHighlighterPalette.colorAt(subject.colorIndex);
+    return Material(
+      color: fillColor,
+      borderRadius: BorderRadius.circular(6),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(
+              color: selected
+                  ? palette.primary
+                  : AppHighlighterPalette.inkColor.withValues(alpha: 0.25),
+              width: selected ? 2 : 1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (selected) ...<Widget>[
+                const Icon(
+                  Icons.check,
+                  size: 13,
+                  color: AppHighlighterPalette.inkColor,
+                ),
+                const SizedBox(width: 4),
+              ],
+              Text(
+                subject.name,
+                style: AppTextStyles.bodySemiBold(context).copyWith(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppHighlighterPalette.inkColor,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -262,7 +425,7 @@ class _TagChoiceChip extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadius.pill),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppRadius.pill),
             border: Border.all(

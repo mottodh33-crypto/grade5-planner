@@ -65,8 +65,11 @@ class PlannerScreen extends StatefulWidget {
   final Future<void> Function(StudySubject subject) onAddSubject;
   final Future<void> Function(StudySubject subject) onUpdateSubject;
   final Future<void> Function(String subjectId) onDeleteSubject;
-  final Future<void> Function(StudySubject subject, int elapsedSeconds)
-      onSaveFocusSession;
+  final Future<void> Function(
+    StudySubject subject,
+    int elapsedSeconds, {
+    List<FocusTimeSegment> segments,
+  }) onSaveFocusSession;
   final VoidCallback onPrevDate;
   final VoidCallback onNextDate;
   final ValueChanged<DateTime> onSelectDate;
@@ -100,14 +103,18 @@ class _PlannerScreenState extends State<PlannerScreen> {
     HapticFeedback.lightImpact();
     final created = await showSubjectFormSheet(
       context,
-      defaultColorIndex: widget.activeSession.subjects.length,
+      existingSubjects: widget.activeSession.subjects,
     );
     if (created == null) return;
     await widget.onAddSubject(created);
   }
 
   Future<void> _editSubject(BuildContext context, StudySubject target) async {
-    final updated = await showSubjectFormSheet(context, initial: target);
+    final updated = await showSubjectFormSheet(
+      context,
+      initial: target,
+      existingSubjects: widget.activeSession.subjects,
+    );
     if (updated == null) return;
     await widget.onUpdateSubject(updated);
   }
@@ -133,8 +140,11 @@ class _PlannerScreenState extends State<PlannerScreen> {
           clock: widget.clock,
           dndService: widget.dndService,
           autoDndEnabled: widget.autoDndEnabled,
-          onSaveFocus: (elapsedSeconds) =>
-              widget.onSaveFocusSession(subject, elapsedSeconds),
+          onSaveFocus: (elapsedSeconds, segments) => widget.onSaveFocusSession(
+            subject,
+            elapsedSeconds,
+            segments: segments,
+          ),
         ),
       ),
     );
@@ -171,12 +181,16 @@ class _PlannerScreenState extends State<PlannerScreen> {
   }
 
   Future<void> _quickAddSubject(String name) async {
+    final subjects = widget.activeSession.subjects;
     final created = StudySubject(
       id: 'subj_quick_${DateTime.now().microsecondsSinceEpoch}',
       name: name,
       credits: 4,
       targetGrade: 2,
-      colorIndex: widget.activeSession.subjects.length,
+      colorIndex: AppHighlighterPalette.nextAutoColorIndex(
+        subjects.map((s) => s.colorIndex),
+        lastColorIndex: subjects.isEmpty ? null : subjects.last.colorIndex,
+      ),
     );
     await widget.onAddSubject(created);
   }
@@ -224,7 +238,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                       width: 12,
                       height: 12,
                       decoration: BoxDecoration(
-                        color: AppSubjectColors.at(subject.colorIndex),
+                        color: AppHighlighterPalette.colorAt(subject.colorIndex),
                         shape: BoxShape.circle,
                       ),
                     ),

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/planner_storage.dart';
 import '../features/calculator/calculator_screen.dart';
 import '../features/csat/csat_mode_screen.dart';
+import '../features/focus/focus_timer_screen.dart';
 import '../features/planner/planner_screen.dart';
 import '../features/planner/study_planner_hub_screen.dart';
 import '../features/planner/widgets/create_session_sheet.dart';
@@ -94,6 +95,24 @@ class _AppShellState extends State<AppShell> {
       }
     }
     return _sessions.first;
+  }
+
+  List<StudySubject> get _allSubjectsAcrossSessions {
+    final result = <StudySubject>[];
+    final seenIds = <String>{};
+    for (final subject in _activeSession.subjects) {
+      if (subject.id.isNotEmpty && seenIds.add(subject.id)) {
+        result.add(subject);
+      }
+    }
+    for (final session in _sessions) {
+      for (final subject in session.subjects) {
+        if (subject.id.isNotEmpty && seenIds.add(subject.id)) {
+          result.add(subject);
+        }
+      }
+    }
+    return List<StudySubject>.unmodifiable(result);
   }
 
   @override
@@ -288,8 +307,9 @@ class _AppShellState extends State<AppShell> {
 
   Future<void> _recordFocusSession(
     StudySubject subject,
-    int elapsedSeconds,
-  ) async {
+    int elapsedSeconds, {
+    List<FocusTimeSegment> segments = const <FocusTimeSegment>[],
+  }) async {
     if (elapsedSeconds <= 0) return;
 
     final now = _now();
@@ -323,15 +343,41 @@ class _AppShellState extends State<AppShell> {
     );
     final updatedLogs = <StudyLogEntry>[focusLog, ..._studyLogs];
 
+    final intervals = segments.isNotEmpty
+        ? segments
+            .map((seg) => (start: seg.start, end: seg.end))
+            .toList(growable: false)
+        : <({DateTime start, DateTime end})>[
+            (
+              start: now.subtract(Duration(seconds: elapsedSeconds)),
+              end: now,
+            ),
+          ];
+    final slotsByDate =
+        DailyPlannerPage.computeSlotsByDateForIntervals(intervals);
+    final paintSubjectId = subject.id == '_free_focus'
+        ? DailyPlannerPage.defaultSubjectId
+        : subject.id;
+    final updatedDailyPages = Map<String, DailyPlannerPage>.from(_dailyPages);
+    slotsByDate.forEach((dateKey, slotSet) {
+      if (slotSet.isEmpty) return;
+      final existingPage =
+          updatedDailyPages[dateKey] ?? DailyPlannerPage(dateKey: dateKey);
+      updatedDailyPages[dateKey] =
+          existingPage.paintSlots(slotSet, paintSubjectId);
+    });
+
     _commitState(() {
       _dailyFocusSeconds = updatedDaily;
       _sessions = updatedSessions;
       _studyLogs = updatedLogs;
+      _dailyPages = updatedDailyPages;
     });
 
     await widget.storage.saveDailyFocusSeconds(updatedDaily);
     await widget.storage.saveSessions(updatedSessions);
     await widget.storage.saveStudyLogs(updatedLogs);
+    await widget.storage.saveDailyPlannerPages(updatedDailyPages);
   }
 
   Future<void> _deleteSubject(String subjectId) async {
@@ -405,6 +451,14 @@ class _AppShellState extends State<AppShell> {
     await _saveDailyPage(currentPage.copyWith(tasks: nextTasks));
   }
 
+  Future<void> _updateDailyTask(DailyTaskItem updated) async {
+    final currentPage = _selectedDailyPage;
+    final nextTasks = currentPage.tasks
+        .map((item) => item.id == updated.id ? updated : item)
+        .toList(growable: false);
+    await _saveDailyPage(currentPage.copyWith(tasks: nextTasks));
+  }
+
   Future<void> _deleteDailyTask(String taskId) async {
     final currentPage = _selectedDailyPage;
     final nextTasks = currentPage.tasks
@@ -413,8 +467,8 @@ class _AppShellState extends State<AppShell> {
     await _saveDailyPage(currentPage.copyWith(tasks: nextTasks));
   }
 
-  Future<void> _toggleDailyTimeSlot(int slotIndex) async {
-    await _saveDailyPage(_selectedDailyPage.toggleTimeSlot(slotIndex));
+  Future<void> _updateDailyTimeSlots(Map<int, String> nextSlotSubjects) async {
+    await _saveDailyPage(_selectedDailyPage.withSlotSubjects(nextSlotSubjects));
   }
 
   Future<void> _updateCsatSettings(CsatSettings updated) async {
@@ -541,6 +595,7 @@ class _AppShellState extends State<AppShell> {
         return StudyPlannerHubScreen(
           sessions: _sessions,
           activeSession: _activeSession,
+          allSubjects: _allSubjectsAcrossSessions,
           studyLogs: _studyLogs,
           selectedDate: _selectedDate,
           isSelectedDateToday: _isSelectedDateToday,
@@ -571,9 +626,10 @@ class _AppShellState extends State<AppShell> {
           onJumpToday: _jumpToToday,
           onSaveDailyQuote: _saveDailyQuote,
           onAddDailyTask: _addDailyTask,
+          onUpdateDailyTask: _updateDailyTask,
           onToggleDailyTask: _toggleDailyTask,
           onDeleteDailyTask: _deleteDailyTask,
-          onToggleDailyTimeSlot: _toggleDailyTimeSlot,
+          onUpdateDailyTimeSlots: _updateDailyTimeSlots,
         );
       default:
         return Scaffold(

@@ -1,76 +1,274 @@
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../models/daily_planner_page.dart';
+import '../../../models/study_subject.dart';
 import '../../../theme/app_colors.dart';
 import '../../../theme/app_text_styles.dart';
 import '../../../theme/app_tokens.dart';
 import '../../../widgets/flat_card.dart';
 
-/// 모트모트 감성의 일간 스터디 플래너 시트 카드 (`플래너` 서브탭).
-/// - YEAR / MONTH / DAY 분리 헤더 및 날짜 전환
-/// - TOTAL TIME (30분 타임테이블 누적)
-/// - 오늘의 다짐
-/// - 좌측 TASKS(할 일) / 우측 TIMETABLE(06:00~01:00 30분 단위 토글) 2단 시트
-class DailyStudySheetCard extends StatelessWidget {
+enum _TimetableToolMode {
+  paint,
+  erase,
+  scroll,
+}
+
+/// 종이 스터디 플래너 감성의 [데일리 스터디 플래너 & 10분 타임테이블] 카드.
+/// - 상단: YYYY년 MM월 DD일 (요일), 총 기록 시간(HH시간 MM분), 한눈에 보기(압축 뷰) 토글
+/// - 팔레트 바: 과목 형광펜 선택 칩 + 지우개 + 칠하기 잠금 해제(스크롤 모드)
+/// - 2단 분할 시트: 왼쪽 56% 과목별 TO DO / 오른쪽 44% 10분 단위 24시간 TIME TABLE
+class DailyStudySheetCard extends StatefulWidget {
   const DailyStudySheetCard({
     super.key,
     required this.selectedDate,
     required this.isToday,
     required this.page,
+    required this.subjects,
+    this.allSubjects = const <StudySubject>[],
+    this.isCompactView = false,
+    required this.onToggleCompactView,
     required this.onPrevDate,
     required this.onNextDate,
     required this.onPickDate,
     required this.onJumpToday,
     required this.onEditQuote,
+    required this.onAddSubject,
+    required this.onEditSubject,
     required this.onAddTask,
+    required this.onEditTask,
     required this.onToggleTask,
     required this.onDeleteTask,
-    required this.onToggleTimeSlot,
+    required this.onUpdateTimeSlots,
   });
 
   final DateTime selectedDate;
   final bool isToday;
   final DailyPlannerPage page;
+  final List<StudySubject> subjects;
+  final List<StudySubject> allSubjects;
+  final bool isCompactView;
+  final VoidCallback onToggleCompactView;
 
   final VoidCallback onPrevDate;
   final VoidCallback onNextDate;
   final VoidCallback onPickDate;
   final VoidCallback onJumpToday;
   final VoidCallback onEditQuote;
-  final VoidCallback onAddTask;
+  final VoidCallback onAddSubject;
+  final ValueChanged<StudySubject> onEditSubject;
+  final ValueChanged<String?> onAddTask;
+  final ValueChanged<DailyTaskItem> onEditTask;
   final ValueChanged<String> onToggleTask;
   final ValueChanged<String> onDeleteTask;
-  final ValueChanged<int> onToggleTimeSlot;
+  final Future<void> Function(Map<int, String> nextSlotSubjects)
+      onUpdateTimeSlots;
+
+  @override
+  State<DailyStudySheetCard> createState() => _DailyStudySheetCardState();
+}
+
+class _DailyStudySheetCardState extends State<DailyStudySheetCard> {
+  _TimetableToolMode _toolMode = _TimetableToolMode.paint;
+  late String _activeSubjectId;
+  bool _showDawnHours = false;
+  TimetableBlockSpan? _inspectedSpan;
+
+  @override
+  void initState() {
+    super.initState();
+    _activeSubjectId = widget.subjects.isNotEmpty
+        ? widget.subjects.first.id
+        : DailyPlannerPage.defaultSubjectId;
+  }
+
+  @override
+  void didUpdateWidget(covariant DailyStudySheetCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final availableIds = widget.subjects.map((s) => s.id).toSet();
+    if (availableIds.isEmpty) {
+      if (_activeSubjectId != DailyPlannerPage.defaultSubjectId) {
+        _activeSubjectId = DailyPlannerPage.defaultSubjectId;
+      }
+    } else if (_activeSubjectId == DailyPlannerPage.defaultSubjectId ||
+        !availableIds.contains(_activeSubjectId)) {
+      _activeSubjectId = widget.subjects.first.id;
+    }
+
+    if (oldWidget.page.dateKey != widget.page.dateKey) {
+      _inspectedSpan = null;
+    } else if (_inspectedSpan != null) {
+      final refreshed = widget.page.spanAtSlot(_inspectedSpan!.startSlot);
+      if (refreshed == null ||
+          refreshed.subjectId != _inspectedSpan!.subjectId) {
+        _inspectedSpan = null;
+      } else {
+        _inspectedSpan = refreshed;
+      }
+    }
+  }
+
+  Map<String, StudySubject> get _subjectLookup {
+    final map = <String, StudySubject>{};
+    for (final s in widget.allSubjects) {
+      map[s.id] = s;
+    }
+    for (final s in widget.subjects) {
+      map[s.id] = s;
+    }
+    return map;
+  }
+
+  Map<String, Color> _buildSubjectColorMap(
+    Map<String, StudySubject> lookup,
+    AppPalette palette,
+  ) {
+    final map = <String, Color>{
+      DailyPlannerPage.defaultSubjectId: AppHighlighterPalette.colorAt(0),
+    };
+    lookup.forEach((id, subject) {
+      map[id] = AppHighlighterPalette.colorAt(subject.colorIndex);
+    });
+    for (final id in widget.page.slotSubjects.values) {
+      map.putIfAbsent(id, () => palette.primaryTint);
+    }
+    return map;
+  }
+
+  String _resolveSubjectName(
+    String subjectId,
+    Map<String, StudySubject> lookup,
+  ) {
+    if (subjectId == DailyPlannerPage.defaultSubjectId) {
+      return '기본 학습';
+    }
+    return lookup[subjectId]?.name ?? '기록된 과목';
+  }
+
+  void _selectHighlighterSubject(String subjectId) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _activeSubjectId = subjectId;
+      _toolMode = _TimetableToolMode.paint;
+    });
+  }
+
+  void _selectEraser() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _toolMode = _toolMode == _TimetableToolMode.erase
+          ? _TimetableToolMode.paint
+          : _TimetableToolMode.erase;
+    });
+  }
+
+  void _toggleScrollMode() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _toolMode = _toolMode == _TimetableToolMode.scroll
+          ? _TimetableToolMode.paint
+          : _TimetableToolMode.scroll;
+    });
+  }
+
+  void _toggleDawnHours() {
+    HapticFeedback.lightImpact();
+    setState(() {
+      _showDawnHours = !_showDawnHours;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final compact = widget.isCompactView;
+    final lookup = _subjectLookup;
+    final subjectColorMap = _buildSubjectColorMap(lookup, palette);
+
     return FlatCard(
+      key: const Key('daily_study_sheet_card'),
+      padding: EdgeInsets.all(compact ? 12 : AppSpacing.cardPadding),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          _DateHeaderSection(
-            selectedDate: selectedDate,
-            isToday: isToday,
-            onPrevDate: onPrevDate,
-            onNextDate: onNextDate,
-            onPickDate: onPickDate,
-            onJumpToday: onJumpToday,
+          _PlannerTopHeader(
+            selectedDate: widget.selectedDate,
+            isToday: widget.isToday,
+            isCompactView: compact,
+            onPrevDate: widget.onPrevDate,
+            onNextDate: widget.onNextDate,
+            onPickDate: widget.onPickDate,
+            onJumpToday: widget.onJumpToday,
+            onToggleCompactView: widget.onToggleCompactView,
           ),
-          const SizedBox(height: AppSpacing.elementGap),
-          _TimetableTotalBar(timetableMinutes: page.timetableMinutes),
-          const SizedBox(height: AppSpacing.elementGap),
-          _DailyQuoteStrip(
-            quote: page.quote,
-            onTap: onEditQuote,
+          SizedBox(height: compact ? 8 : AppSpacing.elementGap),
+          _TotalRecordedSummaryBar(
+            page: widget.page,
+            isCompactView: compact,
           ),
-          const SizedBox(height: AppSpacing.sectionGap),
-          _NotebookSpreadGrid(
-            page: page,
-            onAddTask: onAddTask,
-            onToggleTask: onToggleTask,
-            onDeleteTask: onDeleteTask,
-            onToggleTimeSlot: onToggleTimeSlot,
+          if (!compact || widget.page.quote.trim().isNotEmpty) ...<Widget>[
+            SizedBox(height: compact ? 6 : 10),
+            _DailyQuoteStrip(
+              quote: widget.page.quote,
+              isCompactView: compact,
+              onTap: widget.onEditQuote,
+            ),
+          ],
+          if (!compact) ...<Widget>[
+            const SizedBox(height: AppSpacing.elementGap),
+            _TimetablePaletteBar(
+              subjects: widget.subjects,
+              activeSubjectId: _activeSubjectId,
+              toolMode: _toolMode,
+              onSelectSubject: _selectHighlighterSubject,
+              onAddSubject: widget.onAddSubject,
+              onToggleEraser: _selectEraser,
+              onToggleScrollLock: _toggleScrollMode,
+            ),
+          ],
+          if (_inspectedSpan != null) ...<Widget>[
+            SizedBox(height: compact ? 6 : 8),
+            _SlotSpanInfoBadge(
+              span: _inspectedSpan!,
+              subjectName:
+                  _resolveSubjectName(_inspectedSpan!.subjectId, lookup),
+              color: subjectColorMap[_inspectedSpan!.subjectId] ??
+                  AppHighlighterPalette.colorAt(0),
+              onClose: () => setState(() => _inspectedSpan = null),
+            ),
+          ] else if (!compact) ...<Widget>[
+            const SizedBox(height: 6),
+            _ToolModeHintLine(toolMode: _toolMode),
+          ],
+          SizedBox(height: compact ? 8 : AppSpacing.elementGap),
+          _PaperPlannerSpread(
+            page: widget.page,
+            subjects: widget.subjects,
+            subjectLookup: lookup,
+            subjectColors: subjectColorMap,
+            activeSubjectId: _activeSubjectId,
+            toolMode: _toolMode,
+            showDawnHours: _showDawnHours,
+            isCompactView: compact,
+            inspectedSpan: _inspectedSpan,
+            onSelectHighlighterSubject: _selectHighlighterSubject,
+            onAddSubject: widget.onAddSubject,
+            onEditSubject: widget.onEditSubject,
+            onAddTask: widget.onAddTask,
+            onEditTask: widget.onEditTask,
+            onToggleTask: widget.onToggleTask,
+            onDeleteTask: widget.onDeleteTask,
+            onToggleDawnHours: _toggleDawnHours,
+            onInspectSpan: (span) => setState(() => _inspectedSpan = span),
+            onCommitSlotSubjects: (nextSlots, nextInspect) async {
+              if (mounted) {
+                setState(() => _inspectedSpan = nextInspect);
+              }
+              await widget.onUpdateTimeSlots(nextSlots);
+            },
           ),
         ],
       ),
@@ -78,185 +276,80 @@ class DailyStudySheetCard extends StatelessWidget {
   }
 }
 
-class _DateHeaderSection extends StatelessWidget {
-  const _DateHeaderSection({
+class _PlannerTopHeader extends StatelessWidget {
+  const _PlannerTopHeader({
     required this.selectedDate,
     required this.isToday,
+    required this.isCompactView,
     required this.onPrevDate,
     required this.onNextDate,
     required this.onPickDate,
     required this.onJumpToday,
+    required this.onToggleCompactView,
   });
 
   final DateTime selectedDate;
   final bool isToday;
+  final bool isCompactView;
   final VoidCallback onPrevDate;
   final VoidCallback onNextDate;
   final VoidCallback onPickDate;
   final VoidCallback onJumpToday;
+  final VoidCallback onToggleCompactView;
 
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final yearText = '${selectedDate.year}년';
-    final monthText = '${selectedDate.month.toString().padLeft(2, '0')}월';
-    final dayText = '${selectedDate.day.toString().padLeft(2, '0')}일';
-    final weekdayText =
-        '${englishWeekdayShort(selectedDate)} · ${koreanWeekdayShort(selectedDate)}';
+    final fullDateLabel = formatPlannerFullDate(selectedDate);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Row(
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: Row(
-                children: <Widget>[
-                  Flexible(
-                    child: Text(
-                      'YEAR / MONTH / DAY',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.caption(context).copyWith(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.6,
-                        color: palette.textSecondary,
-                      ),
-                    ),
-                  ),
-                  if (!isToday) ...<Widget>[
-                    const SizedBox(width: 6),
-                    Material(
-                      color: palette.primaryTint,
-                      borderRadius: BorderRadius.circular(AppRadius.pill),
-                      child: InkWell(
-                        key: const Key('today_jump_button'),
-                        onTap: () {
-                          HapticFeedback.lightImpact();
-                          onJumpToday();
-                        },
-                        borderRadius: BorderRadius.circular(AppRadius.pill),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          child: Text(
-                            '오늘',
-                            style: AppTextStyles.caption(context).copyWith(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: palette.primary,
+        _SmallNavButton(
+          key: const Key('prev_day_button'),
+          icon: Icons.chevron_left,
+          tooltip: '이전 날짜',
+          onTap: () {
+            HapticFeedback.lightImpact();
+            onPrevDate();
+          },
+        ),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            child: InkWell(
+              key: const Key('pick_date_button'),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                onPickDate();
+              },
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          fullDateLabel,
+                          key: const Key('planner_full_date_text'),
+                          maxLines: 1,
+                          style: AppTextStyles.tabular(
+                            AppTextStyles.title(context).copyWith(
+                              fontSize: isCompactView ? 14 : 15.5,
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            _SmallNavButton(
-              key: const Key('prev_day_button'),
-              icon: Icons.chevron_left,
-              tooltip: '이전 날짜',
-              onTap: () {
-                HapticFeedback.lightImpact();
-                onPrevDate();
-              },
-            ),
-            const SizedBox(width: 4),
-            _SmallNavButton(
-              key: const Key('pick_date_button'),
-              icon: Icons.calendar_today_outlined,
-              iconSize: 15,
-              tooltip: '날짜 선택',
-              onTap: () {
-                HapticFeedback.lightImpact();
-                onPickDate();
-              },
-            ),
-            const SizedBox(width: 4),
-            _SmallNavButton(
-              key: const Key('next_day_button'),
-              icon: Icons.chevron_right,
-              tooltip: '다음 날짜',
-              onTap: () {
-                HapticFeedback.lightImpact();
-                onNextDate();
-              },
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Material(
-          color: palette.surface,
-          borderRadius: BorderRadius.circular(AppRadius.control),
-          child: InkWell(
-            onTap: () {
-              HapticFeedback.lightImpact();
-              onPickDate();
-            },
-            borderRadius: BorderRadius.circular(AppRadius.control),
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(AppRadius.control),
-                border: Border.all(color: palette.border, width: 1),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    Expanded(
-                      flex: 3,
-                      child: _DateSegmentCell(
-                        label: 'YEAR',
-                        value: yearText,
-                        valueKey: const Key('planner_year_text'),
-                      ),
-                    ),
-                    VerticalDivider(
-                      width: 1,
-                      thickness: 1,
-                      color: palette.border,
-                    ),
-                    Expanded(
-                      flex: 2,
-                      child: _DateSegmentCell(
-                        label: 'MONTH',
-                        value: monthText,
-                        valueKey: const Key('planner_month_text'),
-                      ),
-                    ),
-                    VerticalDivider(
-                      width: 1,
-                      thickness: 1,
-                      color: palette.border,
-                    ),
-                    Expanded(
-                      flex: 2,
-                      child: _DateSegmentCell(
-                        label: 'DAY',
-                        value: dayText,
-                        valueKey: const Key('planner_day_text'),
-                      ),
-                    ),
-                    VerticalDivider(
-                      width: 1,
-                      thickness: 1,
-                      color: palette.border,
-                    ),
-                    Expanded(
-                      flex: 2,
-                      child: _DateSegmentCell(
-                        label: isToday ? 'TODAY' : 'WEEK',
-                        value: weekdayText,
-                        valueKey: const Key('planner_weekday_text'),
-                        highlighted: true,
-                      ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.calendar_today_outlined,
+                      size: 13,
+                      color: palette.textSecondary,
                     ),
                   ],
                 ),
@@ -264,64 +357,93 @@ class _DateHeaderSection extends StatelessWidget {
             ),
           ),
         ),
-      ],
-    );
-  }
-}
-
-class _DateSegmentCell extends StatelessWidget {
-  const _DateSegmentCell({
-    required this.label,
-    required this.value,
-    required this.valueKey,
-    this.highlighted = false,
-  });
-
-  final String label;
-  final String value;
-  final Key valueKey;
-  final bool highlighted;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
-    return Container(
-      color: highlighted ? palette.primaryTint : palette.surface,
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              label,
-              maxLines: 1,
-              style: AppTextStyles.caption(context).copyWith(
-                fontSize: 9,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.6,
-                color: highlighted ? palette.primary : palette.textMuted,
-              ),
-            ),
-          ),
-          const SizedBox(height: 2),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              value,
-              key: valueKey,
-              maxLines: 1,
-              style: AppTextStyles.tabular(
-                AppTextStyles.bodySemiBold(context).copyWith(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  color: highlighted ? palette.primary : palette.textPrimary,
+        const SizedBox(width: 4),
+        _SmallNavButton(
+          key: const Key('next_day_button'),
+          icon: Icons.chevron_right,
+          tooltip: '다음 날짜',
+          onTap: () {
+            HapticFeedback.lightImpact();
+            onNextDate();
+          },
+        ),
+        if (!isToday) ...<Widget>[
+          const SizedBox(width: 4),
+          Material(
+            color: palette.primaryTint,
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+            child: InkWell(
+              key: const Key('today_jump_button'),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                onJumpToday();
+              },
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                child: Text(
+                  '오늘',
+                  style: AppTextStyles.caption(context).copyWith(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: palette.primary,
+                  ),
                 ),
               ),
             ),
           ),
         ],
-      ),
+        const SizedBox(width: 6),
+        Material(
+          color: isCompactView ? palette.primary : palette.background,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: const Key('planner_compact_view_toggle'),
+            onTap: () {
+              HapticFeedback.lightImpact();
+              onToggleCompactView();
+            },
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+            child: Container(
+              height: 30,
+              padding: const EdgeInsets.symmetric(horizontal: 9),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                border: Border.all(
+                  color: isCompactView ? palette.primary : palette.border,
+                  width: 1,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(
+                    isCompactView
+                        ? Icons.unfold_more_rounded
+                        : Icons.crop_free_rounded,
+                    size: 14,
+                    color: isCompactView
+                        ? palette.onPrimary
+                        : palette.textPrimary,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    isCompactView ? '일반 뷰' : '한눈에 보기',
+                    style: AppTextStyles.caption(context).copyWith(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: isCompactView
+                          ? palette.onPrimary
+                          : palette.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -332,13 +454,11 @@ class _SmallNavButton extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     required this.onTap,
-    this.iconSize = 18,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
-  final double iconSize;
 
   @override
   Widget build(BuildContext context) {
@@ -359,7 +479,7 @@ class _SmallNavButton extends StatelessWidget {
               border: Border.all(color: palette.border, width: 1),
             ),
             alignment: Alignment.center,
-            child: Icon(icon, size: iconSize, color: palette.textPrimary),
+            child: Icon(icon, size: 18, color: palette.textPrimary),
           ),
         ),
       ),
@@ -367,19 +487,26 @@ class _SmallNavButton extends StatelessWidget {
   }
 }
 
-class _TimetableTotalBar extends StatelessWidget {
-  const _TimetableTotalBar({required this.timetableMinutes});
+class _TotalRecordedSummaryBar extends StatelessWidget {
+  const _TotalRecordedSummaryBar({
+    required this.page,
+    required this.isCompactView,
+  });
 
-  final int timetableMinutes;
+  final DailyPlannerPage page;
+  final bool isCompactView;
 
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final hasTimetable = timetableMinutes > 0;
+    final totalMinutes = page.timetableMinutes;
+    final hasRecord = totalMinutes > 0;
 
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: EdgeInsets.symmetric(
+        horizontal: isCompactView ? 10 : 12,
+        vertical: isCompactView ? 7 : 10,
+      ),
       decoration: BoxDecoration(
         color: palette.background,
         borderRadius: BorderRadius.circular(AppRadius.control),
@@ -392,31 +519,35 @@ class _TimetableTotalBar extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
-                  'TOTAL TIME',
+                  '오늘 총 기록 시간',
                   style: AppTextStyles.caption(context).copyWith(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.7,
-                    color: palette.textMuted,
+                    fontSize: isCompactView ? 10 : 11,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textSecondary,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 1),
                 Text(
-                  '오른쪽 30분 타임테이블 합계',
+                  '10분 칸 ${page.slotSubjects.length}개 · 할 일 ${page.completedTaskCount}/${page.tasks.length}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.caption(context),
+                  style: AppTextStyles.tabular(
+                    AppTextStyles.caption(context).copyWith(
+                      fontSize: isCompactView ? 10.5 : 11.5,
+                      color: palette.textMuted,
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: AppSpacing.elementGap),
+          const SizedBox(width: 8),
           Text(
-            formatTimetableHm(timetableMinutes),
+            formatTimetableKoreanHm(totalMinutes),
             key: const Key('timetable_total_time'),
             style: AppTextStyles.displayNumeric(context).copyWith(
-              fontSize: 22,
-              color: hasTimetable ? palette.primary : palette.textPrimary,
+              fontSize: isCompactView ? 18 : 22,
+              color: hasRecord ? palette.primary : palette.textPrimary,
             ),
           ),
         ],
@@ -428,10 +559,12 @@ class _TimetableTotalBar extends StatelessWidget {
 class _DailyQuoteStrip extends StatelessWidget {
   const _DailyQuoteStrip({
     required this.quote,
+    required this.isCompactView,
     required this.onTap,
   });
 
   final String quote;
+  final bool isCompactView;
   final VoidCallback onTap;
 
   @override
@@ -451,8 +584,10 @@ class _DailyQuoteStrip extends StatelessWidget {
         },
         borderRadius: BorderRadius.circular(AppRadius.control),
         child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          padding: EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: isCompactView ? 6 : 8,
+          ),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppRadius.control),
             border: Border.all(color: palette.border, width: 1),
@@ -461,43 +596,285 @@ class _DailyQuoteStrip extends StatelessWidget {
             children: <Widget>[
               Icon(
                 Icons.edit_note_outlined,
-                size: 18,
+                size: 16,
                 color: palette.primary,
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      '오늘의 다짐',
-                      style: AppTextStyles.caption(context).copyWith(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: palette.textMuted,
+                child: Text(
+                  hasQuote ? trimmed : '오늘의 다짐이나 목표를 적어보세요',
+                  maxLines: isCompactView ? 1 : 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.caption(context).copyWith(
+                    fontSize: 12.5,
+                    fontWeight: hasQuote ? FontWeight.w600 : FontWeight.w400,
+                    color: hasQuote
+                        ? palette.textPrimary
+                        : palette.textSecondary,
+                  ),
+                ),
+              ),
+              if (!isCompactView) ...<Widget>[
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.chevron_right,
+                  size: 16,
+                  color: palette.textMuted,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TimetablePaletteBar extends StatelessWidget {
+  const _TimetablePaletteBar({
+    required this.subjects,
+    required this.activeSubjectId,
+    required this.toolMode,
+    required this.onSelectSubject,
+    required this.onAddSubject,
+    required this.onToggleEraser,
+    required this.onToggleScrollLock,
+  });
+
+  final List<StudySubject> subjects;
+  final String activeSubjectId;
+  final _TimetableToolMode toolMode;
+  final ValueChanged<String> onSelectSubject;
+  final VoidCallback onAddSubject;
+  final VoidCallback onToggleEraser;
+  final VoidCallback onToggleScrollLock;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final isEraser = toolMode == _TimetableToolMode.erase;
+    final isScrollMode = toolMode == _TimetableToolMode.scroll;
+
+    return Row(
+      children: <Widget>[
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: <Widget>[
+                if (subjects.isEmpty) ...<Widget>[
+                  _PaletteHighlighterChip(
+                    key: const Key(
+                      'tt_palette_subject_${DailyPlannerPage.defaultSubjectId}',
+                    ),
+                    label: '기본 형광펜',
+                    fillColor: AppHighlighterPalette.colorAt(0),
+                    isSelected: toolMode == _TimetableToolMode.paint &&
+                        activeSubjectId == DailyPlannerPage.defaultSubjectId,
+                    onTap: () =>
+                        onSelectSubject(DailyPlannerPage.defaultSubjectId),
+                  ),
+                  const SizedBox(width: 6),
+                  Material(
+                    color: palette.background,
+                    borderRadius: BorderRadius.circular(6),
+                    child: InkWell(
+                      key: const Key('tt_palette_add_subject'),
+                      onTap: onAddSubject,
+                      borderRadius: BorderRadius.circular(6),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: palette.border, width: 1),
+                        ),
+                        child: Text(
+                          '+ 과목',
+                          style: AppTextStyles.caption(context).copyWith(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: palette.primary,
+                          ),
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 2),
+                  ),
+                ] else
+                  for (var i = 0; i < subjects.length; i++) ...<Widget>[
+                    if (i > 0) const SizedBox(width: 6),
+                    _PaletteHighlighterChip(
+                      key: Key('tt_palette_subject_${subjects[i].id}'),
+                      label: subjects[i].name,
+                      fillColor: AppHighlighterPalette.colorAt(
+                        subjects[i].colorIndex,
+                      ),
+                      isSelected: toolMode == _TimetableToolMode.paint &&
+                          activeSubjectId == subjects[i].id,
+                      onTap: () => onSelectSubject(subjects[i].id),
+                    ),
+                  ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Tooltip(
+          message: '지우개 (드래그로 연속 삭제)',
+          child: Material(
+            color: isEraser ? palette.primary : palette.surface,
+            borderRadius: BorderRadius.circular(8),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: const Key('tt_tool_eraser'),
+              onTap: onToggleEraser,
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                height: 30,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: isEraser ? palette.primary : palette.border,
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(
+                      Icons.auto_fix_off_outlined,
+                      size: 14,
+                      color: isEraser ? palette.onPrimary : palette.textBody,
+                    ),
+                    const SizedBox(width: 3),
                     Text(
-                      hasQuote ? trimmed : '탭하여 오늘의 다짐을 적어보세요',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      '지우개',
                       style: AppTextStyles.caption(context).copyWith(
-                        fontSize: 13,
-                        fontWeight: hasQuote ? FontWeight.w600 : FontWeight.w400,
-                        color: hasQuote
-                            ? palette.textPrimary
-                            : palette.textSecondary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color:
+                            isEraser ? palette.onPrimary : palette.textBody,
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 6),
-              Icon(
-                Icons.chevron_right,
-                size: 18,
-                color: palette.textMuted,
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Tooltip(
+          message: isScrollMode
+              ? '칠하기 잠금 해제됨 (세로 스크롤 모드)'
+              : '칠하기 잠금 해제(스크롤 모드)로 전환',
+          child: Material(
+            color: isScrollMode ? palette.primary : palette.surface,
+            borderRadius: BorderRadius.circular(8),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: const Key('tt_tool_scroll_lock'),
+              onTap: onToggleScrollLock,
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                height: 30,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: isScrollMode ? palette.primary : palette.border,
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(
+                      isScrollMode
+                          ? Icons.lock_open_rounded
+                          : Icons.lock_outline_rounded,
+                      size: 14,
+                      color:
+                          isScrollMode ? palette.onPrimary : palette.textBody,
+                    ),
+                    const SizedBox(width: 3),
+                    Text(
+                      isScrollMode ? '스크롤 중' : '스크롤',
+                      style: AppTextStyles.caption(context).copyWith(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color:
+                            isScrollMode ? palette.onPrimary : palette.textBody,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PaletteHighlighterChip extends StatelessWidget {
+  const _PaletteHighlighterChip({
+    super.key,
+    required this.label,
+    required this.fillColor,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final String label;
+  final Color fillColor;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Material(
+      color: fillColor,
+      borderRadius: BorderRadius.circular(6),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(
+              color: isSelected
+                  ? palette.primary
+                  : AppHighlighterPalette.inkColor.withValues(alpha: 0.2),
+              width: isSelected ? 2 : 1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (isSelected) ...<Widget>[
+                const Icon(
+                  Icons.edit_rounded,
+                  size: 11,
+                  color: AppHighlighterPalette.inkColor,
+                ),
+                const SizedBox(width: 3),
+              ],
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.caption(context).copyWith(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppHighlighterPalette.inkColor,
+                ),
               ),
             ],
           ),
@@ -507,28 +884,160 @@ class _DailyQuoteStrip extends StatelessWidget {
   }
 }
 
-class _NotebookSpreadGrid extends StatelessWidget {
-  const _NotebookSpreadGrid({
-    required this.page,
-    required this.onAddTask,
-    required this.onToggleTask,
-    required this.onDeleteTask,
-    required this.onToggleTimeSlot,
+class _SlotSpanInfoBadge extends StatelessWidget {
+  const _SlotSpanInfoBadge({
+    required this.span,
+    required this.subjectName,
+    required this.color,
+    required this.onClose,
   });
 
-  final DailyPlannerPage page;
-  final VoidCallback onAddTask;
-  final ValueChanged<String> onToggleTask;
-  final ValueChanged<String> onDeleteTask;
-  final ValueChanged<int> onToggleTimeSlot;
-
-  static const double _timetableWidth = 112;
-  static const double _sheetHeaderHeight = 34;
-  static const double _slotRowHeight = 22;
+  final TimetableBlockSpan span;
+  final String subjectName;
+  final Color color;
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
+    return Container(
+      key: const Key('tt_slot_info_badge'),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: palette.primary, width: 1),
+      ),
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 11,
+            height: 11,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(3),
+              border: Border.all(
+                color: AppHighlighterPalette.inkColor.withValues(alpha: 0.3),
+                width: 0.8,
+              ),
+            ),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              span.formatBadgeLabel(subjectName),
+              key: const Key('tt_slot_info_text'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.tabular(
+                AppTextStyles.caption(context).copyWith(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: palette.textPrimary,
+                ),
+              ),
+            ),
+          ),
+          InkWell(
+            key: const Key('tt_slot_info_close'),
+            onTap: onClose,
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: Icon(
+                Icons.close,
+                size: 14,
+                color: palette.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ToolModeHintLine extends StatelessWidget {
+  const _ToolModeHintLine({required this.toolMode});
+
+  final _TimetableToolMode toolMode;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final String message;
+    switch (toolMode) {
+      case _TimetableToolMode.paint:
+        message = '형광펜 모드 · 오른쪽 칸을 오른쪽·아래로 드래그해 연속 칠하기 (세로 스크롤 잠김)';
+      case _TimetableToolMode.erase:
+        message = '지우개 모드 · 오른쪽 칸을 드래그해 연속 지우기 (세로 스크롤 잠김)';
+      case _TimetableToolMode.scroll:
+        message = '스크롤 모드 · 자유롭게 화면 이동 · 칠해진 칸을 탭하면 공부 구간 확인';
+    }
+    return Text(
+      message,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: AppTextStyles.caption(context).copyWith(
+        fontSize: 11,
+        color: palette.textSecondary,
+      ),
+    );
+  }
+}
+
+class _PaperPlannerSpread extends StatelessWidget {
+  const _PaperPlannerSpread({
+    required this.page,
+    required this.subjects,
+    required this.subjectLookup,
+    required this.subjectColors,
+    required this.activeSubjectId,
+    required this.toolMode,
+    required this.showDawnHours,
+    required this.isCompactView,
+    required this.inspectedSpan,
+    required this.onSelectHighlighterSubject,
+    required this.onAddSubject,
+    required this.onEditSubject,
+    required this.onAddTask,
+    required this.onEditTask,
+    required this.onToggleTask,
+    required this.onDeleteTask,
+    required this.onToggleDawnHours,
+    required this.onInspectSpan,
+    required this.onCommitSlotSubjects,
+  });
+
+  final DailyPlannerPage page;
+  final List<StudySubject> subjects;
+  final Map<String, StudySubject> subjectLookup;
+  final Map<String, Color> subjectColors;
+  final String activeSubjectId;
+  final _TimetableToolMode toolMode;
+  final bool showDawnHours;
+  final bool isCompactView;
+  final TimetableBlockSpan? inspectedSpan;
+
+  final ValueChanged<String> onSelectHighlighterSubject;
+  final VoidCallback onAddSubject;
+  final ValueChanged<StudySubject> onEditSubject;
+  final ValueChanged<String?> onAddTask;
+  final ValueChanged<DailyTaskItem> onEditTask;
+  final ValueChanged<String> onToggleTask;
+  final ValueChanged<String> onDeleteTask;
+  final VoidCallback onToggleDawnHours;
+  final ValueChanged<TimetableBlockSpan?> onInspectSpan;
+  final Future<void> Function(
+    Map<int, String> nextSlots,
+    TimetableBlockSpan? nextInspect,
+  ) onCommitSlotSubjects;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final headerHeight = isCompactView ? 24.0 : 32.0;
+
     return Container(
       decoration: BoxDecoration(
         color: palette.surface,
@@ -541,10 +1050,19 @@ class _NotebookSpreadGrid extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Expanded(
-              child: _TasksNotebookColumn(
+              flex: 56,
+              child: _SubjectTodoColumn(
                 tasks: page.tasks,
-                headerHeight: _sheetHeaderHeight,
+                subjects: subjects,
+                activeSubjectId: activeSubjectId,
+                toolMode: toolMode,
+                headerHeight: headerHeight,
+                isCompactView: isCompactView,
+                onSelectSubject: onSelectHighlighterSubject,
+                onAddSubject: onAddSubject,
+                onEditSubject: onEditSubject,
                 onAddTask: onAddTask,
+                onEditTask: onEditTask,
                 onToggleTask: onToggleTask,
                 onDeleteTask: onDeleteTask,
               ),
@@ -554,13 +1072,20 @@ class _NotebookSpreadGrid extends StatelessWidget {
               thickness: 1,
               color: palette.border,
             ),
-            SizedBox(
-              width: _timetableWidth,
-              child: _TimetableNotebookColumn(
+            Expanded(
+              flex: 44,
+              child: _TenMinuteTimetableColumn(
                 page: page,
-                headerHeight: _sheetHeaderHeight,
-                rowHeight: _slotRowHeight,
-                onToggleTimeSlot: onToggleTimeSlot,
+                subjectColors: subjectColors,
+                activeSubjectId: activeSubjectId,
+                toolMode: toolMode,
+                showDawnHours: showDawnHours,
+                isCompactView: isCompactView,
+                headerHeight: headerHeight,
+                inspectedSpan: inspectedSpan,
+                onToggleDawnHours: onToggleDawnHours,
+                onInspectSpan: onInspectSpan,
+                onCommitSlotSubjects: onCommitSlotSubjects,
               ),
             ),
           ],
@@ -570,33 +1095,83 @@ class _NotebookSpreadGrid extends StatelessWidget {
   }
 }
 
-class _TasksNotebookColumn extends StatelessWidget {
-  const _TasksNotebookColumn({
+class _SubjectTodoColumn extends StatelessWidget {
+  const _SubjectTodoColumn({
     required this.tasks,
+    required this.subjects,
+    required this.activeSubjectId,
+    required this.toolMode,
     required this.headerHeight,
+    required this.isCompactView,
+    required this.onSelectSubject,
+    required this.onAddSubject,
+    required this.onEditSubject,
     required this.onAddTask,
+    required this.onEditTask,
     required this.onToggleTask,
     required this.onDeleteTask,
   });
 
   final List<DailyTaskItem> tasks;
+  final List<StudySubject> subjects;
+  final String activeSubjectId;
+  final _TimetableToolMode toolMode;
   final double headerHeight;
-  final VoidCallback onAddTask;
+  final bool isCompactView;
+  final ValueChanged<String> onSelectSubject;
+  final VoidCallback onAddSubject;
+  final ValueChanged<StudySubject> onEditSubject;
+  final ValueChanged<String?> onAddTask;
+  final ValueChanged<DailyTaskItem> onEditTask;
   final ValueChanged<String> onToggleTask;
   final ValueChanged<String> onDeleteTask;
 
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final trailingBlankLines =
-        tasks.isEmpty ? 6 : (tasks.length < 6 ? 6 - tasks.length : 1);
+    final subjectById = <String, StudySubject>{
+      for (final s in subjects) s.id: s,
+    };
+    final subjectIdByName = <String, String>{};
+    for (final s in subjects) {
+      final trimmed = s.name.trim();
+      if (trimmed.isNotEmpty) {
+        subjectIdByName.putIfAbsent(trimmed, () => s.id);
+      }
+    }
+
+    final tasksBySubjectId = <String, List<DailyTaskItem>>{
+      for (final s in subjects) s.id: <DailyTaskItem>[],
+    };
+    final extraGroups = <String, List<DailyTaskItem>>{};
+
+    for (final task in tasks) {
+      String? targetId;
+      if (task.subjectId.isNotEmpty && subjectById.containsKey(task.subjectId)) {
+        targetId = task.subjectId;
+      } else {
+        final tag = task.subjectTag.trim();
+        if (tag.isNotEmpty && subjectIdByName.containsKey(tag)) {
+          targetId = subjectIdByName[tag];
+        }
+      }
+
+      if (targetId != null) {
+        tasksBySubjectId[targetId]!.add(task);
+      } else {
+        final label = task.subjectTag.trim().isEmpty ? '기타 할 일' : task.subjectTag.trim();
+        extraGroups.putIfAbsent(label, () => <DailyTaskItem>[]).add(task);
+      }
+    }
+
+    final hasNothing = subjects.isEmpty && tasks.isEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Container(
           height: headerHeight,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: EdgeInsets.symmetric(horizontal: isCompactView ? 6 : 8),
           decoration: BoxDecoration(
             color: palette.background,
             border: Border(
@@ -607,140 +1182,210 @@ class _TasksNotebookColumn extends StatelessWidget {
             children: <Widget>[
               Expanded(
                 child: Text(
-                  'TASKS',
+                  'SUBJECT · TO DO',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyles.caption(context).copyWith(
-                    fontSize: 11,
+                    fontSize: isCompactView ? 9.5 : 10.5,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: 0.8,
+                    letterSpacing: 0.5,
                     color: palette.textPrimary,
                   ),
                 ),
               ),
-              Material(
-                color: palette.primaryTint,
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-                child: InkWell(
-                  key: const Key('add_daily_task_button'),
+              if (!isCompactView) ...<Widget>[
+                InkWell(
+                  key: const Key('planner_header_add_subject_button'),
                   onTap: () {
                     HapticFeedback.lightImpact();
-                    onAddTask();
+                    onAddSubject();
                   },
                   borderRadius: BorderRadius.circular(AppRadius.pill),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
                     child: Text(
-                      '+ 추가',
+                      '+과목',
                       style: AppTextStyles.caption(context).copyWith(
-                        fontSize: 11,
+                        fontSize: 10.5,
                         fontWeight: FontWeight.w700,
-                        color: palette.primary,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (tasks.isEmpty)
-          Material(
-            color: palette.surface,
-            child: InkWell(
-              onTap: () {
-                HapticFeedback.lightImpact();
-                onAddTask();
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 18,
-                ),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      color: palette.border.withValues(alpha: 0.7),
-                      width: 1,
-                    ),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      '오늘 끝낼 공부 목록을 추가해 보세요',
-                      style: AppTextStyles.caption(context).copyWith(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
                         color: palette.textSecondary,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '예: 수학 기출 오답, 영단어 Day 3',
-                      style: AppTextStyles.caption(context).copyWith(
-                        fontSize: 11,
-                        color: palette.textMuted,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                Material(
+                  color: palette.primaryTint,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  child: InkWell(
+                    key: const Key('add_daily_task_button'),
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      onAddTask(subjects.isEmpty ? null : activeSubjectId);
+                    },
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3,
+                      ),
+                      child: Text(
+                        '+ 할 일',
+                        style: AppTextStyles.caption(context).copyWith(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: palette.primary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (hasNothing)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 16, 10, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  '과목과 할 일을 추가하면 종이 플래너처럼 형광펜으로 정리할 수 있어요.',
+                  style: AppTextStyles.caption(context).copyWith(
+                    fontSize: 12.5,
+                    color: palette.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: <Widget>[
+                    Material(
+                      color: palette.primary,
+                      borderRadius: BorderRadius.circular(8),
+                      child: InkWell(
+                        key: const Key('planner_add_subject_button'),
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          onAddSubject();
+                        },
+                        borderRadius: BorderRadius.circular(8),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          child: Text(
+                            '+ 과목 추가',
+                            style: AppTextStyles.caption(context).copyWith(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: palette.onPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Material(
+                      color: palette.background,
+                      borderRadius: BorderRadius.circular(8),
+                      child: InkWell(
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          onAddTask(null);
+                        },
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: palette.border, width: 1),
+                          ),
+                          child: Text(
+                            '+ 할 일만 추가',
+                            style: AppTextStyles.caption(context).copyWith(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: palette.textBody,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ],
                 ),
-              ),
+              ],
             ),
           )
-        else
-          for (final task in tasks)
-            _DailyTaskRow(
-              task: task,
-              onToggle: () {
-                HapticFeedback.lightImpact();
-                onToggleTask(task.id);
-              },
-              onDelete: () {
-                HapticFeedback.lightImpact();
-                onDeleteTask(task.id);
-              },
+        else ...<Widget>[
+          for (final subject in subjects)
+            _SubjectTodoGroup(
+              subject: subject,
+              tasks: tasksBySubjectId[subject.id] ?? const <DailyTaskItem>[],
+              isSelectedHighlighter:
+                  toolMode == _TimetableToolMode.paint &&
+                  activeSubjectId == subject.id,
+              isCompactView: isCompactView,
+              onSelectHighlighter: () => onSelectSubject(subject.id),
+              onEditSubject: () => onEditSubject(subject),
+              onAddTask: () => onAddTask(subject.id),
+              onEditTask: onEditTask,
+              onToggleTask: onToggleTask,
+              onDeleteTask: onDeleteTask,
             ),
-        for (int i = 0; i < trailingBlankLines; i++)
-          Container(
-            height: 28,
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color: palette.border.withValues(alpha: 0.55),
-                  width: 1,
-                ),
-              ),
+          for (final entry in extraGroups.entries)
+            _LegacyTagTodoGroup(
+              tagLabel: entry.key,
+              tasks: entry.value,
+              isCompactView: isCompactView,
+              onEditTask: onEditTask,
+              onToggleTask: onToggleTask,
+              onDeleteTask: onDeleteTask,
             ),
-          ),
+        ],
       ],
     );
   }
 }
 
-class _DailyTaskRow extends StatelessWidget {
-  const _DailyTaskRow({
-    required this.task,
-    required this.onToggle,
-    required this.onDelete,
+class _SubjectTodoGroup extends StatelessWidget {
+  const _SubjectTodoGroup({
+    required this.subject,
+    required this.tasks,
+    required this.isSelectedHighlighter,
+    required this.isCompactView,
+    required this.onSelectHighlighter,
+    required this.onEditSubject,
+    required this.onAddTask,
+    required this.onEditTask,
+    required this.onToggleTask,
+    required this.onDeleteTask,
   });
 
-  final DailyTaskItem task;
-  final VoidCallback onToggle;
-  final VoidCallback onDelete;
+  final StudySubject subject;
+  final List<DailyTaskItem> tasks;
+  final bool isSelectedHighlighter;
+  final bool isCompactView;
+  final VoidCallback onSelectHighlighter;
+  final VoidCallback onEditSubject;
+  final VoidCallback onAddTask;
+  final ValueChanged<DailyTaskItem> onEditTask;
+  final ValueChanged<String> onToggleTask;
+  final ValueChanged<String> onDeleteTask;
 
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final hasTag = task.subjectTag.trim().isNotEmpty;
+    final highlighterColor = AppHighlighterPalette.colorAt(subject.colorIndex);
 
     return Container(
       decoration: BoxDecoration(
-        color: palette.surface,
         border: Border(
           bottom: BorderSide(
             color: palette.border.withValues(alpha: 0.7),
@@ -748,383 +1393,955 @@ class _DailyTaskRow extends StatelessWidget {
           ),
         ),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+      padding: EdgeInsets.fromLTRB(
+        isCompactView ? 6 : 8,
+        isCompactView ? 5 : 8,
+        isCompactView ? 4 : 6,
+        isCompactView ? 5 : 7,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Expanded(
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                key: Key('toggle_daily_task_${task.id}'),
-                onTap: onToggle,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Padding(
-                        padding: const EdgeInsets.only(top: 1),
-                        child: Container(
-                          width: 16,
-                          height: 16,
-                          decoration: BoxDecoration(
-                            color: task.isDone
-                                ? palette.primary
-                                : palette.surface,
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(
-                              color: task.isDone
-                                  ? palette.primary
-                                  : palette.textMuted,
-                              width: 1.4,
+          Row(
+            children: <Widget>[
+              Flexible(
+                child: Material(
+                  color: highlighterColor,
+                  borderRadius: BorderRadius.circular(6),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: Key('planner_subject_tag_${subject.id}'),
+                    onTap: onSelectHighlighter,
+                    borderRadius: BorderRadius.circular(6),
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isCompactView ? 7 : 10,
+                        vertical: isCompactView ? 2 : 4,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(6),
+                        border: isSelectedHighlighter
+                            ? Border.all(
+                                color: AppHighlighterPalette.inkColor,
+                                width: 1.5,
+                              )
+                            : null,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          if (isSelectedHighlighter) ...<Widget>[
+                            Icon(
+                              Icons.edit_rounded,
+                              size: isCompactView ? 10 : 11,
+                              color: AppHighlighterPalette.inkColor,
+                            ),
+                            const SizedBox(width: 3),
+                          ],
+                          Flexible(
+                            child: Text(
+                              subject.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.bodySemiBold(context)
+                                  .copyWith(
+                                fontSize: isCompactView ? 11 : 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppHighlighterPalette.inkColor,
+                              ),
                             ),
                           ),
-                          child: task.isDone
-                              ? Icon(
-                                  Icons.check,
-                                  size: 12,
-                                  color: palette.onPrimary,
-                                )
-                              : null,
-                        ),
+                        ],
                       ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            if (hasTag) ...<Widget>[
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 5,
-                                  vertical: 1,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: task.isDone
-                                      ? palette.background
-                                      : palette.primaryTint,
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  task.subjectTag.trim(),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style:
-                                      AppTextStyles.caption(context).copyWith(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    color: task.isDone
-                                        ? palette.textMuted
-                                        : palette.primary,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                            ],
-                            Text(
-                              task.title,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTextStyles.caption(context).copyWith(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: task.isDone
-                                    ? palette.textMuted
-                                    : palette.textPrimary,
-                                decoration: task.isDone
-                                    ? TextDecoration.lineThrough
-                                    : TextDecoration.none,
-                              ),
-                            ),
-                          ],
-                        ),
+                    ),
+                  ),
+                ),
+              ),
+              if (!isCompactView) ...<Widget>[
+                const SizedBox(width: 4),
+                Tooltip(
+                  message: '과목·형광펜 색상 변경',
+                  child: InkWell(
+                    key: Key('planner_edit_subject_${subject.id}'),
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      onEditSubject();
+                    },
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        Icons.palette_outlined,
+                        size: 14,
+                        color: palette.textSecondary,
                       ),
-                    ],
+                    ),
+                  ),
+                ),
+                Tooltip(
+                  message: '할 일 추가',
+                  child: InkWell(
+                    key: Key('planner_add_task_for_${subject.id}'),
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      onAddTask();
+                    },
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        Icons.add,
+                        size: 15,
+                        color: palette.primary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (tasks.isEmpty && !isCompactView) ...<Widget>[
+            const SizedBox(height: 4),
+            InkWell(
+              onTap: () {
+                HapticFeedback.lightImpact();
+                onAddTask();
+              },
+              borderRadius: BorderRadius.circular(6),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+                child: Text(
+                  '+ ${subject.name} 할 일 추가',
+                  style: AppTextStyles.caption(context).copyWith(
+                    fontSize: 12,
+                    color: palette.textMuted,
                   ),
                 ),
               ),
             ),
-          ),
-          InkWell(
-            key: Key('delete_daily_task_${task.id}'),
-            onTap: onDelete,
-            borderRadius: BorderRadius.circular(6),
-            child: Padding(
-              padding: const EdgeInsets.all(6),
-              child: Icon(
-                Icons.close,
-                size: 14,
-                color: palette.textMuted,
+          ] else
+            for (final task in tasks)
+              _DailyTaskLine(
+                task: task,
+                isCompactView: isCompactView,
+                onToggle: () {
+                  HapticFeedback.lightImpact();
+                  onToggleTask(task.id);
+                },
+                onEdit: () => onEditTask(task),
+                onDelete: () {
+                  HapticFeedback.lightImpact();
+                  onDeleteTask(task.id);
+                },
               ),
-            ),
-          ),
         ],
       ),
     );
   }
 }
 
-class _TimetableNotebookColumn extends StatelessWidget {
-  const _TimetableNotebookColumn({
-    required this.page,
-    required this.headerHeight,
-    required this.rowHeight,
-    required this.onToggleTimeSlot,
+class _LegacyTagTodoGroup extends StatelessWidget {
+  const _LegacyTagTodoGroup({
+    required this.tagLabel,
+    required this.tasks,
+    required this.isCompactView,
+    required this.onEditTask,
+    required this.onToggleTask,
+    required this.onDeleteTask,
   });
 
-  final DailyPlannerPage page;
-  final double headerHeight;
-  final double rowHeight;
-  final ValueChanged<int> onToggleTimeSlot;
-
-  static const double _hourCellWidth = 24;
+  final String tagLabel;
+  final List<DailyTaskItem> tasks;
+  final bool isCompactView;
+  final ValueChanged<DailyTaskItem> onEditTask;
+  final ValueChanged<String> onToggleTask;
+  final ValueChanged<String> onDeleteTask;
 
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Container(
-          height: headerHeight,
-          decoration: BoxDecoration(
-            color: palette.background,
-            border: Border(
-              bottom: BorderSide(color: palette.border, width: 1),
+    final tagColor = AppHighlighterPalette.colorAt(15);
+
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: palette.border.withValues(alpha: 0.7),
+            width: 1,
+          ),
+        ),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        isCompactView ? 6 : 8,
+        isCompactView ? 5 : 8,
+        isCompactView ? 4 : 6,
+        isCompactView ? 5 : 7,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: isCompactView ? 7 : 10,
+              vertical: isCompactView ? 2 : 4,
+            ),
+            decoration: BoxDecoration(
+              color: tagColor,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              tagLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.bodySemiBold(context).copyWith(
+                fontSize: isCompactView ? 11 : 13,
+                fontWeight: FontWeight.w600,
+                color: AppHighlighterPalette.inkColor,
+              ),
             ),
           ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  'TIMETABLE',
-                  style: AppTextStyles.caption(context).copyWith(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.6,
-                    color: palette.textPrimary,
-                  ),
-                ),
+          for (final task in tasks)
+            _DailyTaskLine(
+              task: task,
+              isCompactView: isCompactView,
+              onToggle: () {
+                HapticFeedback.lightImpact();
+                onToggleTask(task.id);
+              },
+              onEdit: () => onEditTask(task),
+              onDelete: () {
+                HapticFeedback.lightImpact();
+                onDeleteTask(task.id);
+              },
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DailyTaskLine extends StatelessWidget {
+  const _DailyTaskLine({
+    required this.task,
+    required this.isCompactView,
+    required this.onToggle,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final DailyTaskItem task;
+  final bool isCompactView;
+  final VoidCallback onToggle;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final checkboxSize = isCompactView ? 13.0 : 16.0;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: <Widget>[
+        Expanded(
+          child: InkWell(
+            key: Key('toggle_daily_task_${task.id}'),
+            onTap: onToggle,
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: 2,
+                vertical: isCompactView ? 3 : 5,
               ),
-              const SizedBox(height: 1),
-              Row(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  const SizedBox(width: _hourCellWidth),
-                  Expanded(
-                    child: Center(
-                      child: Text(
-                        ':00',
-                        style: AppTextStyles.tabular(
-                          AppTextStyles.caption(context).copyWith(
-                            fontSize: 9,
-                            color: palette.textMuted,
-                          ),
+                  Padding(
+                    padding: EdgeInsets.only(top: isCompactView ? 1 : 2),
+                    child: Container(
+                      width: checkboxSize,
+                      height: checkboxSize,
+                      decoration: BoxDecoration(
+                        color: task.isDone ? palette.primary : palette.surface,
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(
+                          color:
+                              task.isDone ? palette.primary : palette.textMuted,
+                          width: 1.4,
                         ),
                       ),
+                      child: task.isDone
+                          ? Icon(
+                              Icons.check,
+                              size: isCompactView ? 9 : 12,
+                              color: palette.onPrimary,
+                            )
+                          : null,
                     ),
                   ),
+                  const SizedBox(width: 6),
                   Expanded(
-                    child: Center(
-                      child: Text(
-                        ':30',
-                        style: AppTextStyles.tabular(
-                          AppTextStyles.caption(context).copyWith(
-                            fontSize: 9,
-                            color: palette.textMuted,
-                          ),
-                        ),
+                    child: Text(
+                      task.title,
+                      maxLines: isCompactView ? 1 : 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.body(context).copyWith(
+                        fontSize: isCompactView ? 11.5 : 13.5,
+                        height: 1.35,
+                        fontWeight: FontWeight.w500,
+                        color: task.isDone
+                            ? palette.textMuted
+                            : palette.textPrimary,
+                        decoration: task.isDone
+                            ? TextDecoration.lineThrough
+                            : TextDecoration.none,
                       ),
                     ),
                   ),
                 ],
               ),
-            ],
+            ),
           ),
         ),
-        for (int hourIndex = 0;
-            hourIndex < DailyPlannerPage.hourCount;
-            hourIndex++)
-          _TimetableHourRow(
-            hourIndex: hourIndex,
-            rowHeight: rowHeight,
-            hourCellWidth: _hourCellWidth,
-            firstHalfDone: page.hasSlot(hourIndex * 2),
-            secondHalfDone: page.hasSlot(hourIndex * 2 + 1),
-            isLastRow: hourIndex == DailyPlannerPage.hourCount - 1,
-            onToggleSlot: onToggleTimeSlot,
+        if (!isCompactView)
+          PopupMenuButton<String>(
+            key: Key('daily_task_menu_${task.id}'),
+            tooltip: '할 일 메뉴',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 26, minHeight: 28),
+            icon: Icon(
+              Icons.more_horiz,
+              size: 16,
+              color: palette.textMuted,
+            ),
+            onSelected: (value) {
+              HapticFeedback.lightImpact();
+              if (value == 'edit') {
+                onEdit();
+              } else if (value == 'delete') {
+                onDelete();
+              }
+            },
+            itemBuilder: (_) => <PopupMenuEntry<String>>[
+              PopupMenuItem<String>(
+                key: Key('edit_daily_task_${task.id}'),
+                value: 'edit',
+                child: const Text('할 일 수정'),
+              ),
+              PopupMenuItem<String>(
+                key: Key('delete_daily_task_${task.id}'),
+                value: 'delete',
+                child: const Text('할 일 삭제'),
+              ),
+            ],
           ),
       ],
     );
   }
 }
 
-class _TimetableHourRow extends StatelessWidget {
-  const _TimetableHourRow({
-    required this.hourIndex,
-    required this.rowHeight,
-    required this.hourCellWidth,
-    required this.firstHalfDone,
-    required this.secondHalfDone,
-    required this.isLastRow,
-    required this.onToggleSlot,
+class _TenMinuteTimetableColumn extends StatefulWidget {
+  const _TenMinuteTimetableColumn({
+    required this.page,
+    required this.subjectColors,
+    required this.activeSubjectId,
+    required this.toolMode,
+    required this.showDawnHours,
+    required this.isCompactView,
+    required this.headerHeight,
+    required this.inspectedSpan,
+    required this.onToggleDawnHours,
+    required this.onInspectSpan,
+    required this.onCommitSlotSubjects,
   });
 
-  final int hourIndex;
-  final double rowHeight;
-  final double hourCellWidth;
-  final bool firstHalfDone;
-  final bool secondHalfDone;
-  final bool isLastRow;
-  final ValueChanged<int> onToggleSlot;
+  final DailyPlannerPage page;
+  final Map<String, Color> subjectColors;
+  final String activeSubjectId;
+  final _TimetableToolMode toolMode;
+  final bool showDawnHours;
+  final bool isCompactView;
+  final double headerHeight;
+  final TimetableBlockSpan? inspectedSpan;
+  final VoidCallback onToggleDawnHours;
+  final ValueChanged<TimetableBlockSpan?> onInspectSpan;
+  final Future<void> Function(
+    Map<int, String> nextSlots,
+    TimetableBlockSpan? nextInspect,
+  ) onCommitSlotSubjects;
+
+  @override
+  State<_TenMinuteTimetableColumn> createState() =>
+      _TenMinuteTimetableColumnState();
+}
+
+class _TenMinuteTimetableColumnState extends State<_TenMinuteTimetableColumn> {
+  static const double _hourColWidth = 22.0;
+
+  int? _dragAnchorSlot;
+  int? _dragCurrentSlot;
+  bool _didDragAcrossSlots = false;
+
+  int get _visibleHourCount => widget.showDawnHours
+      ? DailyPlannerPage.hourCount
+      : DailyPlannerPage.defaultVisibleHourCount;
+
+  double get _rowHeight => widget.isCompactView
+      ? (widget.showDawnHours ? 13.5 : 15.0)
+      : 28.0;
+
+  int? _slotFromGlobalPosition(
+    BuildContext gridContext,
+    Offset globalPosition, {
+    required bool requireInsideSlotArea,
+  }) {
+    final renderObject = gridContext.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return null;
+    final size = renderObject.size;
+    final local = renderObject.globalToLocal(globalPosition);
+
+    if (requireInsideSlotArea && local.dx < _hourColWidth - 2) {
+      return null;
+    }
+    final slotAreaWidth = size.width - _hourColWidth;
+    if (slotAreaWidth <= 0) return null;
+
+    final clampedX =
+        local.dx.clamp(_hourColWidth, size.width - 0.01) - _hourColWidth;
+    final totalHeight = _visibleHourCount * _rowHeight;
+    final clampedY = local.dy.clamp(0.0, totalHeight - 0.01);
+
+    final col = ((clampedX / slotAreaWidth) * DailyPlannerPage.slotsPerHour)
+        .floor()
+        .clamp(0, DailyPlannerPage.slotsPerHour - 1);
+    final row = (clampedY / _rowHeight)
+        .floor()
+        .clamp(0, _visibleHourCount - 1);
+    return row * DailyPlannerPage.slotsPerHour + col;
+  }
+
+  void _handlePaintPointerDown(BuildContext gridContext, Offset globalPos) {
+    final slot = _slotFromGlobalPosition(
+      gridContext,
+      globalPos,
+      requireInsideSlotArea: true,
+    );
+    if (slot == null) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _dragAnchorSlot = slot;
+      _dragCurrentSlot = slot;
+      _didDragAcrossSlots = false;
+    });
+  }
+
+  void _handlePaintPointerMove(BuildContext gridContext, Offset globalPos) {
+    if (_dragAnchorSlot == null) return;
+    final slot = _slotFromGlobalPosition(
+      gridContext,
+      globalPos,
+      requireInsideSlotArea: false,
+    );
+    if (slot == null || slot == _dragCurrentSlot) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _dragCurrentSlot = slot;
+      _didDragAcrossSlots = true;
+    });
+  }
+
+  Future<void> _handlePaintPointerUp() async {
+    final anchor = _dragAnchorSlot;
+    if (anchor == null) return;
+    final current = _dragCurrentSlot ?? anchor;
+    final dragged = _didDragAcrossSlots;
+
+    setState(() {
+      _dragAnchorSlot = null;
+      _dragCurrentSlot = null;
+      _didDragAcrossSlots = false;
+    });
+
+    final isErase = widget.toolMode == _TimetableToolMode.erase;
+    if (dragged) {
+      final nextPage = widget.page.paintLinearRange(
+        anchor,
+        current,
+        isErase ? null : widget.activeSubjectId,
+      );
+      final nextInspect = isErase ? null : nextPage.spanAtSlot(current);
+      await widget.onCommitSlotSubjects(nextPage.slotSubjects, nextInspect);
+      return;
+    }
+
+    if (isErase) {
+      if (widget.page.hasSlot(anchor)) {
+        final nextPage = widget.page.eraseSlots(<int>[anchor]);
+        await widget.onCommitSlotSubjects(nextPage.slotSubjects, null);
+      } else {
+        widget.onInspectSpan(null);
+      }
+      return;
+    }
+
+    if (widget.page.hasSlot(anchor)) {
+      widget.onInspectSpan(widget.page.spanAtSlot(anchor));
+    } else {
+      final nextPage = widget.page.paintSlots(
+        <int>[anchor],
+        widget.activeSubjectId,
+      );
+      await widget.onCommitSlotSubjects(
+        nextPage.slotSubjects,
+        nextPage.spanAtSlot(anchor),
+      );
+    }
+  }
+
+  void _handlePaintPointerCancel() {
+    if (_dragAnchorSlot == null) return;
+    setState(() {
+      _dragAnchorSlot = null;
+      _dragCurrentSlot = null;
+      _didDragAcrossSlots = false;
+    });
+  }
+
+  void _handleScrollModeTapUp(BuildContext gridContext, TapUpDetails details) {
+    final slot = _slotFromGlobalPosition(
+      gridContext,
+      details.globalPosition,
+      requireInsideSlotArea: true,
+    );
+    if (slot == null) return;
+    if (widget.page.hasSlot(slot)) {
+      HapticFeedback.selectionClick();
+      widget.onInspectSpan(widget.page.spanAtSlot(slot));
+    } else {
+      widget.onInspectSpan(null);
+    }
+  }
+
+  Map<int, String> _effectiveSlotSubjects() {
+    final anchor = _dragAnchorSlot;
+    if (anchor == null) return widget.page.slotSubjects;
+    final current = _dragCurrentSlot ?? anchor;
+    final isErase = widget.toolMode == _TimetableToolMode.erase;
+    if (!isErase && !_didDragAcrossSlots && widget.page.hasSlot(anchor)) {
+      return widget.page.slotSubjects;
+    }
+    return widget.page
+        .paintLinearRange(
+          anchor,
+          current,
+          isErase ? null : widget.activeSubjectId,
+        )
+        .slotSubjects;
+  }
 
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final firstSlot = hourIndex * 2;
-    final secondSlot = firstSlot + 1;
-    final displayHour = DailyPlannerPage.displayHourForRow(hourIndex);
-    final isSixHourBoundary =
-        hourIndex == 6 || hourIndex == 12 || hourIndex == 18;
+    final visibleHours = _visibleHourCount;
+    final rowHeight = _rowHeight;
+    final gridHeight = visibleHours * rowHeight;
+    final effectiveSlots = _effectiveSlotSubjects();
+    final isScrollMode = widget.toolMode == _TimetableToolMode.scroll;
 
-    return Container(
-      height: rowHeight,
-      decoration: BoxDecoration(
-        border: isLastRow
-            ? null
-            : Border(
-                bottom: BorderSide(
-                  color: isSixHourBoundary
-                      ? palette.border
-                      : palette.border.withValues(alpha: 0.65),
-                  width: 1,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Container(
+          height: widget.headerHeight,
+          decoration: BoxDecoration(
+            color: palette.background,
+            border: Border(
+              bottom: BorderSide(color: palette.border, width: 1),
+            ),
+          ),
+          child: Row(
+            children: <Widget>[
+              SizedBox(
+                width: _hourColWidth,
+                child: Center(
+                  child: Text(
+                    '시',
+                    style: AppTextStyles.caption(context).copyWith(
+                      fontSize: widget.isCompactView ? 8 : 9,
+                      fontWeight: FontWeight.w700,
+                      color: palette.textMuted,
+                    ),
+                  ),
                 ),
               ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Container(
-            width: hourCellWidth,
-            decoration: BoxDecoration(
-              color: palette.background,
-              border: Border(
-                right: BorderSide(color: palette.border, width: 1),
-              ),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              displayHour.toString(),
-              style: AppTextStyles.tabular(
-                AppTextStyles.caption(context).copyWith(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  color: palette.textSecondary,
+              for (final minuteLabel in const <String>[
+                '10',
+                '20',
+                '30',
+                '40',
+                '50',
+                '60',
+              ])
+                Expanded(
+                  child: Center(
+                    child: Text(
+                      minuteLabel,
+                      style: AppTextStyles.tabular(
+                        AppTextStyles.caption(context).copyWith(
+                          fontSize: widget.isCompactView ? 7.5 : 8.5,
+                          fontWeight: FontWeight.w600,
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Builder(
+          builder: (gridContext) {
+            final paintWidget = RepaintBoundary(
+              child: CustomPaint(
+                key: const Key('daily_timetable_custom_paint'),
+                size: Size(double.infinity, gridHeight),
+                painter: TenMinuteTimetablePainter(
+                  visibleHourCount: visibleHours,
+                  rowHeight: rowHeight,
+                  hourColWidth: _hourColWidth,
+                  slotSubjects: effectiveSlots,
+                  subjectColors: widget.subjectColors,
+                  inspectedSpan: widget.inspectedSpan,
+                  palette: palette,
                 ),
               ),
-            ),
-          ),
-          Expanded(
-            child: _TimetableHalfHourCell(
-              slotIndex: firstSlot,
-              isActive: firstHalfDone,
-              isFirstHalf: true,
-              mergeAdjacent: firstHalfDone && secondHalfDone,
-              onTap: () {
-                HapticFeedback.lightImpact();
-                onToggleSlot(firstSlot);
+            );
+
+            if (isScrollMode) {
+              return GestureDetector(
+                key: const Key('daily_timetable_grid_surface'),
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (details) =>
+                    _handleScrollModeTapUp(gridContext, details),
+                child: paintWidget,
+              );
+            }
+
+            return RawGestureDetector(
+              key: const Key('daily_timetable_grid_surface'),
+              behavior: HitTestBehavior.opaque,
+              gestures: <Type, GestureRecognizerFactory>{
+                _TimetablePaintGestureRecognizer:
+                    GestureRecognizerFactoryWithHandlers<
+                        _TimetablePaintGestureRecognizer>(
+                  () => _TimetablePaintGestureRecognizer(),
+                  (_TimetablePaintGestureRecognizer instance) {
+                    instance.onPointerDown = (pos) =>
+                        _handlePaintPointerDown(gridContext, pos);
+                    instance.onPointerMove = (pos) =>
+                        _handlePaintPointerMove(gridContext, pos);
+                    instance.onPointerUp = () {
+                      _handlePaintPointerUp();
+                    };
+                    instance.onPointerCancel = _handlePaintPointerCancel;
+                  },
+                ),
               },
+              child: paintWidget,
+            );
+          },
+        ),
+        Material(
+          color: palette.background,
+          child: InkWell(
+            key: const Key('tt_toggle_dawn_button'),
+            onTap: widget.onToggleDawnHours,
+            child: Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: 6,
+                vertical: widget.isCompactView ? 4 : 7,
+              ),
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: palette.border, width: 1),
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  Flexible(
+                    child: Text(
+                      widget.showDawnHours
+                          ? '새벽 접기'
+                          : (widget.page.hasDawnSlots
+                              ? '새벽 01~05 (${formatDurationMinutesKorean(widget.page.dawnMinutes)})'
+                              : '새벽 01~05시'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.tabular(
+                        AppTextStyles.caption(context).copyWith(
+                          fontSize: widget.isCompactView ? 9.5 : 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: widget.page.hasDawnSlots
+                              ? palette.primary
+                              : palette.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(
+                    widget.showDawnHours
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
+                    size: 14,
+                    color: palette.textSecondary,
+                  ),
+                ],
+              ),
             ),
           ),
-          Expanded(
-            child: _TimetableHalfHourCell(
-              slotIndex: secondSlot,
-              isActive: secondHalfDone,
-              isFirstHalf: false,
-              mergeAdjacent: firstHalfDone && secondHalfDone,
-              onTap: () {
-                HapticFeedback.lightImpact();
-                onToggleSlot(secondSlot);
-              },
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
-class _TimetableHalfHourCell extends StatelessWidget {
-  const _TimetableHalfHourCell({
-    required this.slotIndex,
-    required this.isActive,
-    required this.isFirstHalf,
-    required this.mergeAdjacent,
-    required this.onTap,
-  });
+/// 타임테이블 터치 다운 즉시 제스처 아레나를 선점해 세로 스크롤 충돌을 방지하는 인식기.
+class _TimetablePaintGestureRecognizer extends OneSequenceGestureRecognizer {
+  void Function(Offset globalPosition)? onPointerDown;
+  void Function(Offset globalPosition)? onPointerMove;
+  VoidCallback? onPointerUp;
+  VoidCallback? onPointerCancel;
 
-  final int slotIndex;
-  final bool isActive;
-  final bool isFirstHalf;
-  final bool mergeAdjacent;
-  final VoidCallback onTap;
+  int? _activePointer;
 
   @override
-  Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
-    final BorderRadius barRadius;
-    final EdgeInsets barMargin;
-    if (mergeAdjacent) {
-      barRadius = isFirstHalf
-          ? const BorderRadius.horizontal(left: Radius.circular(4))
-          : const BorderRadius.horizontal(right: Radius.circular(4));
-      barMargin = EdgeInsets.only(
-        left: isFirstHalf ? 3 : 0,
-        right: isFirstHalf ? 0 : 3,
-        top: 4,
-        bottom: 4,
-      );
-    } else {
-      barRadius = BorderRadius.circular(4);
-      barMargin = const EdgeInsets.symmetric(horizontal: 2.5, vertical: 4);
+  void addAllowedPointer(PointerDownEvent event) {
+    if (_activePointer != null) return;
+    _activePointer = event.pointer;
+    startTrackingPointer(event.pointer, event.transform);
+    resolve(GestureDisposition.accepted);
+    onPointerDown?.call(event.position);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event.pointer != _activePointer) return;
+    if (event is PointerMoveEvent) {
+      onPointerMove?.call(event.position);
+    } else if (event is PointerUpEvent) {
+      stopTrackingPointer(event.pointer);
+      _activePointer = null;
+      onPointerUp?.call();
+    } else if (event is PointerCancelEvent) {
+      stopTrackingPointer(event.pointer);
+      _activePointer = null;
+      onPointerCancel?.call();
+    }
+  }
+
+  @override
+  String get debugDescription => 'timetablePaintGesture';
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    _activePointer = null;
+  }
+}
+
+/// 10분 단위 타임테이블(24행 × 6열) 전용 커스텀 페인터.
+class TenMinuteTimetablePainter extends CustomPainter {
+  TenMinuteTimetablePainter({
+    required this.visibleHourCount,
+    required this.rowHeight,
+    required this.hourColWidth,
+    required this.slotSubjects,
+    required this.subjectColors,
+    required this.inspectedSpan,
+    required this.palette,
+  });
+
+  final int visibleHourCount;
+  final double rowHeight;
+  final double hourColWidth;
+  final Map<int, String> slotSubjects;
+  final Map<String, Color> subjectColors;
+  final TimetableBlockSpan? inspectedSpan;
+  final AppPalette palette;
+
+  Color? colorForSlot(int slotIndex) {
+    final subjectId = slotSubjects[slotIndex];
+    if (subjectId == null) return null;
+    return subjectColors[subjectId] ?? palette.primaryTint;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final totalHeight = visibleHourCount * rowHeight;
+    final slotAreaWidth = math.max(0.0, size.width - hourColWidth);
+    final colWidth = slotAreaWidth / DailyPlannerPage.slotsPerHour;
+
+    // 1. 왼쪽 시간 칼럼 바탕
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, hourColWidth, totalHeight),
+      Paint()..color = palette.background,
+    );
+
+    // 2. 칠해진 10분 칸 (같은 과목끼리는 좌우 이음새 없이 부드럽게 연결)
+    final fillPaint = Paint()..style = PaintingStyle.fill;
+    final seamPaint = Paint()
+      ..color = AppHighlighterPalette.inkColor.withValues(alpha: 0.14)
+      ..strokeWidth = 0.8;
+
+    for (var row = 0; row < visibleHourCount; row++) {
+      final top = row * rowHeight;
+      for (var col = 0; col < DailyPlannerPage.slotsPerHour; col++) {
+        final slot = row * DailyPlannerPage.slotsPerHour + col;
+        final subjectId = slotSubjects[slot];
+        if (subjectId == null) continue;
+
+        final prevSame =
+            col > 0 && slotSubjects[slot - 1] == subjectId;
+        final nextSame = col < DailyPlannerPage.slotsPerHour - 1 &&
+            slotSubjects[slot + 1] == subjectId;
+
+        final left = hourColWidth + col * colWidth + (prevSame ? 0 : 1.0);
+        final right =
+            hourColWidth + (col + 1) * colWidth - (nextSame ? 0 : 1.0);
+        final rect = Rect.fromLTRB(left, top + 1.5, right, top + rowHeight - 1.5);
+        final rrect = RRect.fromRectAndCorners(
+          rect,
+          topLeft: Radius.circular(prevSame ? 0 : 3),
+          bottomLeft: Radius.circular(prevSame ? 0 : 3),
+          topRight: Radius.circular(nextSame ? 0 : 3),
+          bottomRight: Radius.circular(nextSame ? 0 : 3),
+        );
+
+        fillPaint.color = subjectColors[subjectId] ?? palette.primaryTint;
+        canvas.drawRRect(rrect, fillPaint);
+
+        // 다른 과목과 바로 인접할 때 얇은 경계선으로 구분
+        if (col > 0 &&
+            slotSubjects[slot - 1] != null &&
+            slotSubjects[slot - 1] != subjectId) {
+          final seamX = hourColWidth + col * colWidth;
+          canvas.drawLine(
+            Offset(seamX, top + 1.5),
+            Offset(seamX, top + rowHeight - 1.5),
+            seamPaint,
+          );
+        }
+      }
     }
 
-    return Tooltip(
-      message: DailyPlannerPage.slotTooltip(slotIndex),
-      child: Material(
-        color: isActive ? palette.primaryTint : palette.surface,
-        child: InkWell(
-          key: Key('timetable_slot_$slotIndex'),
-          onTap: onTap,
-          child: Container(
-            decoration: isFirstHalf
-                ? BoxDecoration(
-                    border: Border(
-                      right: BorderSide(
-                        color: mergeAdjacent
-                            ? palette.primary.withValues(alpha: 0.2)
-                            : palette.border.withValues(alpha: 0.55),
-                        width: 1,
-                      ),
-                    ),
-                  )
-                : null,
-            child: isActive
-                ? Container(
-                    margin: barMargin,
-                    decoration: BoxDecoration(
-                      color: palette.primary.withValues(alpha: 0.85),
-                      borderRadius: barRadius,
-                    ),
-                  )
-                : null,
+    // 3. 격자선 (10분 세로선, 30분 중앙선, 시간 가로선)
+    final horizontalPaint = Paint()
+      ..color = palette.border.withValues(alpha: 0.7)
+      ..strokeWidth = 0.8;
+    final boundaryPaint = Paint()
+      ..color = palette.border
+      ..strokeWidth = 1.0;
+    final subColPaint = Paint()
+      ..color = palette.border.withValues(alpha: 0.45)
+      ..strokeWidth = 0.6;
+    final midHourPaint = Paint()
+      ..color = palette.border.withValues(alpha: 0.9)
+      ..strokeWidth = 0.9;
+
+    canvas.drawLine(
+      Offset(hourColWidth, 0),
+      Offset(hourColWidth, totalHeight),
+      boundaryPaint,
+    );
+
+    for (var col = 1; col < DailyPlannerPage.slotsPerHour; col++) {
+      final x = hourColWidth + col * colWidth;
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x, totalHeight),
+        col == 3 ? midHourPaint : subColPaint,
+      );
+    }
+
+    for (var row = 1; row < visibleHourCount; row++) {
+      final y = row * rowHeight;
+      final isMajor = row % 6 == 0 || row == DailyPlannerPage.defaultVisibleHourCount;
+      canvas.drawLine(
+        Offset(0, y),
+        Offset(size.width, y),
+        isMajor ? boundaryPaint : horizontalPaint,
+      );
+    }
+
+    // 4. 시간 숫자 라벨 (06~24, 01~05)
+    final fontSize = rowHeight < 18 ? 8.5 : 10.0;
+    for (var row = 0; row < visibleHourCount; row++) {
+      final label = DailyPlannerPage.hourLabelForRow(row);
+      final tp = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: TextStyle(
+            fontSize: fontSize,
+            fontWeight: FontWeight.w700,
+            color: row >= DailyPlannerPage.defaultVisibleHourCount
+                ? palette.textMuted
+                : palette.textSecondary,
+            fontFamilyFallback: AppTextStyles.fontFallback,
+            fontFeatures: AppTextStyles.tabularFeatures,
           ),
         ),
-      ),
-    );
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: hourColWidth);
+      final dy = row * rowHeight + (rowHeight - tp.height) / 2;
+      final dx = (hourColWidth - tp.width) / 2;
+      tp.paint(canvas, Offset(dx, dy));
+    }
+
+    // 5. 선택/검사 중인 구간 테두리 강조
+    final span = inspectedSpan;
+    if (span != null) {
+      final highlightPaint = Paint()
+        ..color = AppHighlighterPalette.inkColor.withValues(alpha: 0.65)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4;
+      final maxVisibleSlot =
+          visibleHourCount * DailyPlannerPage.slotsPerHour - 1;
+      final clampedStart = span.startSlot.clamp(0, maxVisibleSlot);
+      final clampedEnd = span.endSlotInclusive.clamp(0, maxVisibleSlot);
+      if (span.startSlot <= maxVisibleSlot) {
+        var cursor = clampedStart;
+        while (cursor <= clampedEnd) {
+          final row = cursor ~/ DailyPlannerPage.slotsPerHour;
+          final rowStartCol = cursor % DailyPlannerPage.slotsPerHour;
+          final rowLastSlot = (row + 1) * DailyPlannerPage.slotsPerHour - 1;
+          final rowEnd = math.min(clampedEnd, rowLastSlot);
+          final rowEndCol = rowEnd % DailyPlannerPage.slotsPerHour;
+
+          final left = hourColWidth + rowStartCol * colWidth + 1.0;
+          final right = hourColWidth + (rowEndCol + 1) * colWidth - 1.0;
+          final top = row * rowHeight + 1.5;
+          final bottom = top + rowHeight - 3.0;
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromLTRB(left, top, right, bottom),
+              const Radius.circular(3),
+            ),
+            highlightPaint,
+          );
+          cursor = rowEnd + 1;
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant TenMinuteTimetablePainter oldDelegate) {
+    return oldDelegate.visibleHourCount != visibleHourCount ||
+        oldDelegate.rowHeight != rowHeight ||
+        oldDelegate.slotSubjects != slotSubjects ||
+        oldDelegate.subjectColors != subjectColors ||
+        oldDelegate.inspectedSpan != inspectedSpan ||
+        oldDelegate.palette != palette;
   }
 }

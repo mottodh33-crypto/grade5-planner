@@ -10,7 +10,8 @@ import '../../../theme/app_tokens.dart';
 Future<StudySubject?> showSubjectFormSheet(
   BuildContext context, {
   StudySubject? initial,
-  int defaultColorIndex = 0,
+  int? defaultColorIndex,
+  List<StudySubject> existingSubjects = const <StudySubject>[],
 }) {
   return showModalBottomSheet<StudySubject>(
     context: context,
@@ -19,6 +20,7 @@ Future<StudySubject?> showSubjectFormSheet(
     builder: (context) => _SubjectFormSheet(
       initial: initial,
       defaultColorIndex: defaultColorIndex,
+      existingSubjects: existingSubjects,
     ),
   );
 }
@@ -26,11 +28,13 @@ Future<StudySubject?> showSubjectFormSheet(
 class _SubjectFormSheet extends StatefulWidget {
   const _SubjectFormSheet({
     this.initial,
-    this.defaultColorIndex = 0,
+    this.defaultColorIndex,
+    this.existingSubjects = const <StudySubject>[],
   });
 
   final StudySubject? initial;
-  final int defaultColorIndex;
+  final int? defaultColorIndex;
+  final List<StudySubject> existingSubjects;
 
   @override
   State<_SubjectFormSheet> createState() => _SubjectFormSheetState();
@@ -54,9 +58,19 @@ class _SubjectFormSheetState extends State<_SubjectFormSheet> {
     _memoController = TextEditingController(text: initial?.scopeMemo ?? '');
     _credits = (initial?.credits ?? 4).clamp(1, 10);
     _targetGrade = (initial?.targetGrade ?? 1).clamp(1, 5);
-    _colorIndex =
-        (initial?.colorIndex ?? widget.defaultColorIndex) %
-        AppSubjectColors.palette.length;
+    if (initial != null) {
+      _colorIndex = AppHighlighterPalette.normalizeIndex(initial.colorIndex);
+    } else if (widget.defaultColorIndex != null) {
+      _colorIndex =
+          AppHighlighterPalette.normalizeIndex(widget.defaultColorIndex!);
+    } else {
+      _colorIndex = AppHighlighterPalette.nextAutoColorIndex(
+        widget.existingSubjects.map((item) => item.colorIndex),
+        lastColorIndex: widget.existingSubjects.isEmpty
+            ? null
+            : widget.existingSubjects.last.colorIndex,
+      );
+    }
   }
 
   @override
@@ -103,215 +117,377 @@ class _SubjectFormSheetState extends State<_SubjectFormSheet> {
     final palette = AppPalette.of(context);
     final isEditing = widget.initial != null;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
-    final maxHeight = MediaQuery.sizeOf(context).height * 0.9;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final maxHeight = (screenHeight - bottomInset) > 220
+        ? (screenHeight - bottomInset) * 0.92
+        : screenHeight * 0.9;
+    final usedByOtherIndices = <int>{
+      for (final item in widget.existingSubjects)
+        if (item.id != widget.initial?.id)
+          AppHighlighterPalette.normalizeIndex(item.colorIndex),
+    };
+    final selectedPreset = AppHighlighterPalette.presetAt(_colorIndex);
+    final previewName = _nameController.text.trim().isEmpty
+        ? '과목명'
+        : _nameController.text.trim();
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      child: Padding(
-        padding: EdgeInsets.only(bottom: bottomInset),
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
         child: SafeArea(
           top: false,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpacing.cardPadding),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    isEditing ? '과목 수정' : '과목 추가',
-                    style: AppTextStyles.title(context),
-                  ),
-                  const SizedBox(height: AppSpacing.sectionGap),
-                  Text('과목명', style: AppTextStyles.bodySemiBold(context)),
-                  const SizedBox(height: AppSpacing.elementGap),
-                  TextFormField(
-                    key: const Key('subject_name_field'),
-                    controller: _nameController,
-                    style: AppTextStyles.body(context),
-                    scrollPadding: const EdgeInsets.only(bottom: 120),
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      hintText: '예: 수학 I',
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.cardPadding,
+                      AppSpacing.cardPadding,
+                      AppSpacing.cardPadding,
+                      12,
                     ),
-                    validator: (value) {
-                      if (value == null || value.trim().isEmpty) {
-                        return '과목명을 입력해 주세요';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: AppSpacing.sectionGap),
-                  Text('과목 포인트 컬러', style: AppTextStyles.bodySemiBold(context)),
-                  const SizedBox(height: AppSpacing.elementGap),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    children: List<Widget>.generate(
-                      AppSubjectColors.palette.length,
-                      (index) {
-                        final selected = _colorIndex == index;
-                        final swatch = AppSubjectColors.at(index);
-                        return Material(
-                          color: Colors.transparent,
-                          shape: const CircleBorder(),
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            key: Key('subject_color_$index'),
-                            onTap: () {
-                              HapticFeedback.lightImpact();
-                              setState(() => _colorIndex = index);
-                            },
-                            child: Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: swatch,
-                                shape: BoxShape.circle,
-                                border: selected
-                                    ? Border.all(
-                                        color: palette.textPrimary,
-                                        width: 2.5,
-                                      )
-                                    : null,
-                              ),
-                              alignment: Alignment.center,
-                              child: selected
-                                  ? const Icon(
-                                      Icons.check,
-                                      size: 18,
-                                      color: Color(0xFFFFFFFF),
-                                    )
-                                  : null,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.sectionGap),
-                  Text('학점 (단위수)', style: AppTextStyles.bodySemiBold(context)),
-                  const SizedBox(height: AppSpacing.elementGap),
-                  Row(
-                    children: <Widget>[
-                      _StepperButton(
-                        key: const Key('credits_decrement'),
-                        icon: Icons.remove,
-                        tooltip: '학점 감소',
-                        enabled: _credits > 1,
-                        onTap: () => setState(() => _credits--),
-                      ),
-                      const SizedBox(width: AppSpacing.elementGap),
-                      Expanded(
-                        child: Container(
-                          height: 48,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: palette.surface,
-                            borderRadius: BorderRadius.circular(
-                              AppRadius.control,
-                            ),
-                            border: Border.all(color: palette.border, width: 1),
-                          ),
-                          child: Text(
-                            '$_credits학점',
-                            key: const Key('credits_value'),
-                            style: AppTextStyles.tabular(
-                              AppTextStyles.bodySemiBold(context),
-                            ),
-                          ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          isEditing ? '과목 수정' : '과목 추가',
+                          style: AppTextStyles.title(context),
                         ),
-                      ),
-                      const SizedBox(width: AppSpacing.elementGap),
-                      _StepperButton(
-                        key: const Key('credits_increment'),
-                        icon: Icons.add,
-                        tooltip: '학점 증가',
-                        enabled: _credits < 10,
-                        onTap: () => setState(() => _credits++),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.sectionGap),
-                  Text(
-                    '목표 등급 (1~5등급)',
-                    style: AppTextStyles.bodySemiBold(context),
-                  ),
-                  const SizedBox(height: AppSpacing.elementGap),
-                  Row(
-                    children: List<Widget>.generate(5, (index) {
-                      final grade = index + 1;
-                      final isSelected = _targetGrade == grade;
-                      return Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.only(
-                            right: index < 4 ? AppSpacing.elementGap : 0,
+                        const SizedBox(height: AppSpacing.elementGap),
+                        Text('과목명', style: AppTextStyles.bodySemiBold(context)),
+                        const SizedBox(height: 8),
+                        TextFormField(
+                          key: const Key('subject_name_field'),
+                          controller: _nameController,
+                          style: AppTextStyles.body(context),
+                          scrollPadding: const EdgeInsets.only(bottom: 120),
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(
+                            hintText: '예: 수학Ⅱ',
                           ),
-                          child: Semantics(
-                            label: '$grade등급',
-                            selected: isSelected,
-                            button: true,
-                            child: Material(
-                              color: isSelected
-                                  ? palette.primary
-                                  : palette.surface,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.control,
-                                ),
-                                side: BorderSide(
-                                  color: isSelected
-                                      ? palette.primary
-                                      : palette.border,
-                                  width: 1,
+                          onChanged: (_) => setState(() {}),
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) {
+                              return '과목명을 입력해 주세요';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: AppSpacing.sectionGap),
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: Text(
+                                '형광펜 색상 · ${selectedPreset.name}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyles.bodySemiBold(context),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              key: const Key('subject_color_preview_tag'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: selectedPreset.color,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                previewName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyles.bodySemiBold(context)
+                                    .copyWith(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppHighlighterPalette.inkColor,
                                 ),
                               ),
-                              clipBehavior: Clip.antiAlias,
-                              child: InkWell(
-                                key: Key('target_grade_$grade'),
-                                onTap: () {
-                                  HapticFeedback.lightImpact();
-                                  setState(() => _targetGrade = grade);
-                                },
-                                child: Container(
-                                  height: 48,
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    '$grade',
-                                    style: AppTextStyles.tabular(
-                                      AppTextStyles.bodySemiBold(context)
-                                          .copyWith(
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '사용 중인 색도 자유롭게 선택할 수 있어요',
+                          style: AppTextStyles.caption(context),
+                        ),
+                        const SizedBox(height: 8),
+                        Column(
+                          children: List<Widget>.generate(4, (row) {
+                            return Padding(
+                              padding: EdgeInsets.only(bottom: row < 3 ? 6 : 0),
+                              child: Row(
+                                children: List<Widget>.generate(4, (col) {
+                                  final index = row * 4 + col;
+                                  final preset =
+                                      AppHighlighterPalette.presets[index];
+                                  final selected = _colorIndex == index;
+                                  final isUsed =
+                                      usedByOtherIndices.contains(index);
+                                  return Expanded(
+                                    child: Padding(
+                                      padding: EdgeInsets.only(
+                                        right: col < 3 ? 6 : 0,
+                                      ),
+                                      child: Tooltip(
+                                        message: isUsed
+                                            ? '${preset.name} (사용 중)'
+                                            : preset.name,
+                                        child: Material(
+                                          color: Colors.transparent,
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          clipBehavior: Clip.antiAlias,
+                                          child: InkWell(
+                                            key: Key('subject_color_$index'),
+                                            onTap: () {
+                                              HapticFeedback.lightImpact();
+                                              setState(() => _colorIndex = index);
+                                            },
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: <Widget>[
+                                                Container(
+                                                  height: 28,
+                                                  width: double.infinity,
+                                                  decoration: BoxDecoration(
+                                                    color: preset.color,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            7),
+                                                    border: selected
+                                                        ? Border.all(
+                                                            color:
+                                                                palette.primary,
+                                                            width: 2.2,
+                                                          )
+                                                        : Border.all(
+                                                            color: isUsed
+                                                                ? AppHighlighterPalette
+                                                                    .inkColor
+                                                                    .withValues(
+                                                                      alpha:
+                                                                          0.45,
+                                                                    )
+                                                                : palette
+                                                                    .border,
+                                                            width:
+                                                                isUsed ? 1.2 : 1,
+                                                          ),
+                                                  ),
+                                                  alignment: Alignment.center,
+                                                  child: selected
+                                                      ? const Icon(
+                                                          Icons.check,
+                                                          size: 16,
+                                                          color:
+                                                              AppHighlighterPalette
+                                                                  .inkColor,
+                                                        )
+                                                      : (isUsed
+                                                          ? Icon(
+                                                              Icons.check,
+                                                              key: Key(
+                                                                'subject_color_used_$index',
+                                                              ),
+                                                              size: 12,
+                                                              color: AppHighlighterPalette
+                                                                  .inkColor
+                                                                  .withValues(
+                                                                    alpha: 0.55,
+                                                                  ),
+                                                            )
+                                                          : null),
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  preset.name,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  textAlign: TextAlign.center,
+                                                  style: AppTextStyles.caption(
+                                                          context)
+                                                      .copyWith(
+                                                    fontSize: 9.5,
+                                                    fontWeight: selected
+                                                        ? FontWeight.w700
+                                                        : FontWeight.w400,
+                                                    color: selected
+                                                        ? palette.textPrimary
+                                                        : palette.textSecondary,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }),
+                              ),
+                            );
+                          }),
+                        ),
+                        const SizedBox(height: AppSpacing.sectionGap),
+                        Text(
+                          '학점 (단위수)',
+                          style: AppTextStyles.bodySemiBold(context),
+                        ),
+                        const SizedBox(height: AppSpacing.elementGap),
+                        Row(
+                          children: <Widget>[
+                            _StepperButton(
+                              key: const Key('credits_decrement'),
+                              icon: Icons.remove,
+                              tooltip: '학점 감소',
+                              enabled: _credits > 1,
+                              onTap: () => setState(() => _credits--),
+                            ),
+                            const SizedBox(width: AppSpacing.elementGap),
+                            Expanded(
+                              child: Container(
+                                height: 48,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: palette.surface,
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.control,
+                                  ),
+                                  border: Border.all(
+                                    color: palette.border,
+                                    width: 1,
+                                  ),
+                                ),
+                                child: Text(
+                                  '$_credits학점',
+                                  key: const Key('credits_value'),
+                                  style: AppTextStyles.tabular(
+                                    AppTextStyles.bodySemiBold(context),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.elementGap),
+                            _StepperButton(
+                              key: const Key('credits_increment'),
+                              icon: Icons.add,
+                              tooltip: '학점 증가',
+                              enabled: _credits < 10,
+                              onTap: () => setState(() => _credits++),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.sectionGap),
+                        Text(
+                          '목표 등급 (1~5등급)',
+                          style: AppTextStyles.bodySemiBold(context),
+                        ),
+                        const SizedBox(height: AppSpacing.elementGap),
+                        Row(
+                          children: List<Widget>.generate(5, (index) {
+                            final grade = index + 1;
+                            final isSelected = _targetGrade == grade;
+                            return Expanded(
+                              child: Padding(
+                                padding: EdgeInsets.only(
+                                  right: index < 4 ? AppSpacing.elementGap : 0,
+                                ),
+                                child: Semantics(
+                                  label: '$grade등급',
+                                  selected: isSelected,
+                                  button: true,
+                                  child: Material(
+                                    color: isSelected
+                                        ? palette.primary
+                                        : palette.surface,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.control,
+                                      ),
+                                      side: BorderSide(
                                         color: isSelected
-                                            ? palette.onPrimary
-                                            : palette.textBody,
+                                            ? palette.primary
+                                            : palette.border,
+                                        width: 1,
+                                      ),
+                                    ),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: InkWell(
+                                      key: Key('target_grade_$grade'),
+                                      onTap: () {
+                                        HapticFeedback.lightImpact();
+                                        setState(() => _targetGrade = grade);
+                                      },
+                                      child: Container(
+                                        height: 48,
+                                        alignment: Alignment.center,
+                                        child: Text(
+                                          '$grade',
+                                          style: AppTextStyles.tabular(
+                                            AppTextStyles.bodySemiBold(context)
+                                                .copyWith(
+                                              color: isSelected
+                                                  ? palette.onPrimary
+                                                  : palette.textBody,
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
+                            );
+                          }),
+                        ),
+                        const SizedBox(height: AppSpacing.sectionGap),
+                        Text(
+                          '시험 범위 메모',
+                          style: AppTextStyles.bodySemiBold(context),
+                        ),
+                        const SizedBox(height: AppSpacing.elementGap),
+                        TextFormField(
+                          key: const Key('subject_memo_field'),
+                          controller: _memoController,
+                          style: AppTextStyles.body(context),
+                          scrollPadding: const EdgeInsets.only(bottom: 120),
+                          minLines: 2,
+                          maxLines: 4,
+                          decoration: const InputDecoration(
+                            hintText: '예: 1단원 함수 ~ 3단원 경우의 수',
                           ),
                         ),
-                      );
-                    }),
-                  ),
-                  const SizedBox(height: AppSpacing.sectionGap),
-                  Text('시험 범위 메모', style: AppTextStyles.bodySemiBold(context)),
-                  const SizedBox(height: AppSpacing.elementGap),
-                  TextFormField(
-                    key: const Key('subject_memo_field'),
-                    controller: _memoController,
-                    style: AppTextStyles.body(context),
-                    scrollPadding: const EdgeInsets.only(bottom: 120),
-                    minLines: 2,
-                    maxLines: 4,
-                    decoration: const InputDecoration(
-                      hintText: '예: 1단원 함수 ~ 3단원 경우의 수',
+                      ],
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.cardPadding),
-                  Row(
+                ),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.cardPadding,
+                    10,
+                    AppSpacing.cardPadding,
+                    AppSpacing.cardPadding,
+                  ),
+                  decoration: BoxDecoration(
+                    color: palette.surface,
+                    border: Border(
+                      top: BorderSide(color: palette.border, width: 1),
+                    ),
+                  ),
+                  child: Row(
                     children: <Widget>[
                       Expanded(
                         child: OutlinedButton(
@@ -329,8 +505,8 @@ class _SubjectFormSheetState extends State<_SubjectFormSheet> {
                       ),
                     ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),

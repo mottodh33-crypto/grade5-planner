@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grade5_planner/data/planner_storage.dart';
+import 'package:grade5_planner/features/planner/widgets/daily_study_sheet_card.dart';
 import 'package:grade5_planner/main.dart';
 import 'package:grade5_planner/models/csat_schedule.dart';
 import 'package:grade5_planner/models/daily_planner_page.dart';
@@ -14,6 +15,7 @@ import 'package:grade5_planner/models/university_gpa.dart';
 import 'package:grade5_planner/models/weekly_timetable.dart';
 import 'package:grade5_planner/services/dnd_service.dart';
 import 'package:grade5_planner/services/timetable_image_picker.dart';
+import 'package:grade5_planner/theme/app_colors.dart';
 import 'package:grade5_planner/utils/focus_time_formatter.dart';
 import 'package:grade5_planner/utils/yearly_rgb_palette.dart';
 import 'package:material_ui/material_ui.dart';
@@ -274,6 +276,8 @@ void main() {
       find.byKey(const Key('subject_name_field')),
       '수학 I',
     );
+    await tester.ensureVisible(find.byKey(const Key('target_grade_2')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('target_grade_2')));
     await tester.pump();
     await tester.enterText(
@@ -381,6 +385,8 @@ void main() {
     await tester.tap(find.byKey(const Key('add_subject_button')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('subject_name_field')), '국어');
+    await tester.ensureVisible(find.byKey(const Key('target_grade_2')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('target_grade_2')));
     await tester.pump();
     await tester.ensureVisible(find.byKey(const Key('save_subject_button')));
@@ -489,6 +495,8 @@ void main() {
     await tester.tap(find.byKey(const Key('add_subject_button')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('subject_name_field')), '수학');
+    await tester.ensureVisible(find.byKey(const Key('target_grade_2')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('target_grade_2')));
     await tester.pump();
     await tester.ensureVisible(find.byKey(const Key('save_subject_button')));
@@ -859,39 +867,65 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('DailyPlannerPage 30분 타임테이블 토글 및 시간 포맷, JSON 직렬화를 검증한다', () {
+  test('DailyPlannerPage 10분 타임테이블 선형 범위, 구간 요약, JSON 마이그레이션 및 16색 형광펜 팔레트를 검증한다', () {
     expect(DailyPlannerPage.startHour, 6);
-    expect(DailyPlannerPage.hourCount, 20);
-    expect(DailyPlannerPage.totalSlots, 40);
-    expect(DailyPlannerPage.displayHourForRow(0), 6);
-    expect(DailyPlannerPage.displayHourForRow(6), 12);
-    expect(DailyPlannerPage.displayHourForRow(7), 1);
-    expect(DailyPlannerPage.displayHourForRow(19), 1);
+    expect(DailyPlannerPage.defaultVisibleHourCount, 19);
+    expect(DailyPlannerPage.hourCount, 24);
+    expect(DailyPlannerPage.slotsPerHour, 6);
+    expect(DailyPlannerPage.minutesPerSlot, 10);
+    expect(DailyPlannerPage.totalSlots, 144);
+    expect(DailyPlannerPage.hourLabelForRow(0), '06');
+    expect(DailyPlannerPage.hourLabelForRow(18), '24');
+    expect(DailyPlannerPage.hourLabelForRow(19), '01');
+    expect(DailyPlannerPage.hourLabelForRow(23), '05');
 
-    expect(formatTimetableHm(0), '00H 00M');
-    expect(formatTimetableHm(30), '00H 30M');
-    expect(formatTimetableHm(90), '01H 30M');
+    expect(formatTimetableKoreanHm(0), '00시간 00분');
+    expect(formatTimetableKoreanHm(50), '00시간 50분');
+    expect(formatTimetableKoreanHm(270), '04시간 30분');
 
+    // 16색 형광펜 팔레트 및 자동 비중복/이계열 배정 검증
+    expect(AppHighlighterPalette.presets.length, 16);
+    expect(AppHighlighterPalette.inkColor, const Color(0xFF111827));
+    expect(AppHighlighterPalette.colorAt(0), const Color(0xFF93C5FD));
+    expect(AppHighlighterPalette.colorAt(15), const Color(0xFFCBD5E1));
+    expect(
+      AppHighlighterPalette.nextAutoColorIndex(const <int>[0], lastColorIndex: 0),
+      1,
+    );
+    expect(
+      AppHighlighterPalette.nextAutoColorIndex(
+        const <int>[0, 1],
+        lastColorIndex: 1,
+      ),
+      2,
+    );
+
+    // 선형 드래그 범위 색칠: 06:30(3) ~ 07:20(8) -> 3,4,5,6,7,8 (6칸=60분)
     var page = const DailyPlannerPage(dateKey: '2026-09-09');
-    page = page.toggleTimeSlot(0);
-    page = page.toggleTimeSlot(1);
-    page = page.toggleTimeSlot(39);
-    page = page.toggleTimeSlot(-1);
-    page = page.toggleTimeSlot(40);
-    expect(page.completedSlots, <int>[0, 1, 39]);
-    expect(page.timetableMinutes, 90);
-    expect(formatTimetableHm(page.timetableMinutes), '01H 30M');
-
-    page = page.toggleTimeSlot(1);
-    expect(page.completedSlots, <int>[0, 39]);
+    page = page.paintLinearRange(3, 8, 'subj_math');
+    expect(page.slotSubjects.keys.toList(), <int>[3, 4, 5, 6, 7, 8]);
     expect(page.timetableMinutes, 60);
+    expect(formatTimetableKoreanHm(page.timetableMinutes), '01시간 00분');
+    expect(
+      page.spanAtSlot(5)?.formatBadgeLabel('수학Ⅱ'),
+      '06:30~07:30 · 수학Ⅱ (1시간)',
+    );
+
+    page = page.paintLinearRange(0, 4, 'subj_kor');
+    expect(
+      page.spanAtSlot(2)?.formatBadgeLabel('수학Ⅱ'),
+      '06:00~06:50 · 수학Ⅱ (50분)',
+    );
+    page = page.eraseSlots(const <int>[3, 4]);
+    expect(page.hasSlot(3), isFalse);
 
     final withTask = page.copyWith(
       quote: '오늘 배운 내용은 오늘 회독하기',
       tasks: const <DailyTaskItem>[
         DailyTaskItem(
           id: 't1',
-          subjectTag: '수학',
+          subjectId: 'subj_math',
+          subjectTag: '수학Ⅱ',
           title: '개념원리 p.42~45',
           isDone: true,
         ),
@@ -901,12 +935,32 @@ void main() {
     expect(restored.dateKey, '2026-09-09');
     expect(restored.quote, '오늘 배운 내용은 오늘 회독하기');
     expect(restored.tasks.length, 1);
-    expect(restored.tasks.first.subjectTag, '수학');
+    expect(restored.tasks.first.subjectId, 'subj_math');
     expect(restored.tasks.first.isDone, isTrue);
-    expect(restored.completedSlots, <int>[0, 39]);
+    expect(restored.slotSubjects[0], 'subj_kor');
+    expect(restored.slotSubjects[8], 'subj_math');
+
+    // v1 30분 completedSlots 하위 호환 마이그레이션 검증
+    final migrated = DailyPlannerPage.fromJson(<String, dynamic>{
+      'dateKey': '2026-09-09',
+      'completedSlots': <int>[0],
+    });
+    expect(migrated.slotSubjects.keys.toList(), <int>[0, 1, 2]);
+    expect(migrated.timetableMinutes, 30);
+
+    // 순공 시간대 -> 10분 슬롯 매핑 검증 (새벽/자정 포함)
+    final intervalSlots = DailyPlannerPage.computeSlotsByDateForIntervals(
+      <({DateTime start, DateTime end})>[
+        (
+          start: DateTime(2026, 9, 9, 6, 0),
+          end: DateTime(2026, 9, 9, 6, 50),
+        ),
+      ],
+    );
+    expect(intervalSlots['2026-09-09'], <int>{0, 1, 2, 3, 4});
   });
 
-  testWidgets('모트모트 스타일 일간 플래너 연·월·일, 30분 타임테이블, TASKS, 날짜 이동 및 로컬 저장이 동작한다', (
+  testWidgets('종이 플래너 2단 분할, 16색 형광펜 연동, 10분 선형 드래그 색칠, 지우개/스크롤 모드 및 로컬 영속성을 검증한다', (
     WidgetTester tester,
   ) async {
     DateTime fixedClock() => DateTime(2026, 9, 9, 10, 0, 0);
@@ -917,131 +971,207 @@ void main() {
     await tester.pumpAndSettle();
     await _goBottomTab(tester, '플래너');
 
-    // 연도 / 월 / 일 / 요일 구분 표시 확인
+    // 상단 날짜(YYYY년 MM월 DD일 (요일)) 및 총 기록 시간(00시간 00분) 확인
     expect(
-      tester.widget<Text>(find.byKey(const Key('planner_year_text'))).data,
-      '2026년',
-    );
-    expect(
-      tester.widget<Text>(find.byKey(const Key('planner_month_text'))).data,
-      '09월',
-    );
-    expect(
-      tester.widget<Text>(find.byKey(const Key('planner_day_text'))).data,
-      '09일',
-    );
-    expect(
-      tester.widget<Text>(find.byKey(const Key('planner_weekday_text'))).data,
-      'WED · 수',
+      tester.widget<Text>(find.byKey(const Key('planner_full_date_text'))).data,
+      '2026년 09월 09일 (수)',
     );
     expect(
       tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
-      '00H 00M',
+      '00시간 00분',
     );
 
-    // 오른쪽 TIMETABLE 30분 단위 칸 3개 클릭 -> 01H 30M -> 1개 해제 -> 01H 00M
-    for (final slotIndex in <int>[0, 1, 6]) {
-      final slotFinder = find.byKey(Key('timetable_slot_$slotIndex'));
-      await tester.ensureVisible(slotFinder);
-      await tester.pumpAndSettle();
-      await tester.tap(slotFinder);
-      await tester.pumpAndSettle();
-    }
-    expect(
-      tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
-      '01H 30M',
-    );
-
-    final slotZero = find.byKey(const Key('timetable_slot_0'));
-    await tester.ensureVisible(slotZero);
+    // 왼쪽 플래너에서 과목 2개 추가 ('수학Ⅱ', '영어') -> 16색 자동 비중복·다른 계열 배정
+    await tester.ensureVisible(find.byKey(const Key('planner_add_subject_button')));
     await tester.pumpAndSettle();
-    await tester.tap(slotZero);
+    await tester.tap(find.byKey(const Key('planner_add_subject_button')));
     await tester.pumpAndSettle();
-    expect(
-      tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
-      '01H 00M',
-    );
-
-    // 오늘의 다짐 입력 및 저장
-    await tester.ensureVisible(find.byKey(const Key('edit_quote_button')));
+    await tester.enterText(find.byKey(const Key('subject_name_field')), '수학Ⅱ');
+    await tester.ensureVisible(find.byKey(const Key('save_subject_button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('edit_quote_button')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const Key('daily_quote_field')),
-      '공부할 때의 고통은 잠깐이지만 못 배운 고통은 평생이다',
-    );
-    await tester.tap(find.byKey(const Key('save_daily_quote_button')));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('공부할 때의 고통은 잠깐이지만 못 배운 고통은 평생이다'),
-      findsOneWidget,
-    );
-
-    // 왼쪽 TASKS 추가·완료 토글·삭제 및 유지용 재추가
-    await tester.ensureVisible(find.byKey(const Key('add_daily_task_button')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('add_daily_task_button')));
+    await tester.tap(find.byKey(const Key('save_subject_button')));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('task_tag_수학')));
+    await tester.ensureVisible(
+      find.byKey(const Key('planner_header_add_subject_button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('planner_header_add_subject_button')));
+    await tester.pumpAndSettle();
+    // 1번 과목이 사용 중인 색(index 0)에는 '사용 중' 체크 아이콘이 표시되고, 자동 배정은 다른 계열(index 1)
+    expect(find.byKey(const Key('subject_color_used_0')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('subject_name_field')), '영어');
+    await tester.ensureVisible(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    final sessions = await PlannerStorage(preferences: prefs).loadSessions();
+    final mathId = sessions.first.subjects[0].id;
+    final engId = sessions.first.subjects[1].id;
+    expect(sessions.first.subjects[0].colorIndex, 0);
+    expect(sessions.first.subjects[1].colorIndex, 1);
+
+    // 왼쪽 수학Ⅱ 형광펜 태그 탭 -> 수학Ⅱ가 활성 형광펜으로 선택됨
+    await tester.tap(find.byKey(Key('planner_subject_tag_$mathId')));
+    await tester.pumpAndSettle();
+
+    // 오른쪽 10분 타임테이블: 06:30(row 0, col 3) -> 07:20(row 1, col 2) 선형 드래그 (6칸=1시간)
+    final gridFinder = find.byKey(const Key('daily_timetable_grid_surface'));
+    await tester.ensureVisible(gridFinder);
+    await tester.pumpAndSettle();
+
+    final scrollableBefore = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(SingleChildScrollView),
+        matching: find.byType(Scrollable),
+      ).first,
+    );
+    final scrollOffsetBefore = scrollableBefore.position.pixels;
+
+    final gridTopLeft = tester.getTopLeft(gridFinder);
+    final gridSize = tester.getSize(gridFinder);
+    final colWidth = (gridSize.width - 22.0) / 6.0;
+    const rowHeight = 28.0;
+    Offset slotCenter(int row, int col) =>
+        gridTopLeft + Offset(22.0 + (col + 0.5) * colWidth, (row + 0.5) * rowHeight);
+
+    final drag = await tester.startGesture(slotCenter(0, 3));
     await tester.pump();
+    await drag.moveTo(slotCenter(1, 2));
+    await tester.pump();
+    await drag.up();
+    await tester.pumpAndSettle();
+
+    // 칠하기 모드에서 아래로 드래그해도 세로 스크롤이 잠겨 화면이 밀리지 않음
+    expect(scrollableBefore.position.pixels, scrollOffsetBefore);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
+      '01시간 00분',
+    );
+    // 방금 칠한 구간 정보 배지 표시 확인 ('06:30~07:30 · 수학Ⅱ (1시간)')
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tt_slot_info_text'))).data,
+      '06:30~07:30 · 수학Ⅱ (1시간)',
+    );
+
+    // 이미 칠해진 칸을 탭하면 구간 정보 배지 표시
+    await tester.tapAt(slotCenter(0, 4));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tt_slot_info_text'))).data,
+      '06:30~07:30 · 수학Ⅱ (1시간)',
+    );
+
+    // 수학Ⅱ 형광펜 색상을 3번(라벤더 #C4B5FD)으로 변경 시 타임테이블의 기존 칸 색상이 즉시 연동 변경
+    await tester.tap(find.byKey(Key('planner_edit_subject_$mathId')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('subject_color_3')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('subject_color_3')));
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+
+    final painterAfterRecolor = tester
+        .widget<CustomPaint>(find.byKey(const Key('daily_timetable_custom_paint')))
+        .painter! as TenMinuteTimetablePainter;
+    expect(painterAfterRecolor.colorForSlot(3), const Color(0xFFC4B5FD));
+    expect(painterAfterRecolor.colorForSlot(8), const Color(0xFFC4B5FD));
+
+    // 지우개 모드로 07:10~07:20(row 1, col 1~2) 2칸 드래그 삭제 -> 00시간 40분
+    await tester.ensureVisible(find.byKey(const Key('tt_tool_eraser')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_tool_eraser')));
+    await tester.pumpAndSettle();
+    final eraseGridTopLeft = tester.getTopLeft(gridFinder);
+    final eraseGridSize = tester.getSize(gridFinder);
+    final eraseColWidth = (eraseGridSize.width - 22.0) / 6.0;
+    Offset eraseSlotCenter(int row, int col) =>
+        eraseGridTopLeft +
+        Offset(22.0 + (col + 0.5) * eraseColWidth, (row + 0.5) * rowHeight);
+    final eraseDrag = await tester.startGesture(eraseSlotCenter(1, 1));
+    await tester.pump();
+    await eraseDrag.moveTo(eraseSlotCenter(1, 2));
+    await tester.pump();
+    await eraseDrag.up();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
+      '00시간 40분',
+    );
+
+    // 칠하기 잠금 해제(스크롤 모드) 전환 확인
+    await tester.ensureVisible(find.byKey(const Key('tt_tool_scroll_lock')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_tool_scroll_lock')));
+    await tester.pumpAndSettle();
+    expect(find.text('스크롤 중'), findsOneWidget);
+
+    // 영어 과목에 할 일 추가 -> 체크 -> 수정 -> persistence 확인
+    await tester.ensureVisible(find.byKey(Key('planner_add_task_for_$engId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('planner_add_task_for_$engId')));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const Key('daily_task_title_field')),
-      '개념원리 III-4.01 풀기',
+      '영단어 Day 3 암기',
     );
     await tester.ensureVisible(find.byKey(const Key('save_daily_task_button')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('save_daily_task_button')));
     await tester.pumpAndSettle();
+    expect(find.text('영단어 Day 3 암기'), findsOneWidget);
 
-    expect(find.text('수학'), findsOneWidget);
-    expect(find.text('개념원리 III-4.01 풀기'), findsOneWidget);
-
-    final prefs = await SharedPreferences.getInstance();
-    final savedPages = await PlannerStorage(preferences: prefs).loadDailyPlannerPages();
+    final savedPages =
+        await PlannerStorage(preferences: prefs).loadDailyPlannerPages();
     final createdTaskId = savedPages['2026-09-09']!.tasks.first.id;
-
-    await tester.ensureVisible(
-      find.byKey(Key('toggle_daily_task_$createdTaskId')),
-    );
+    await tester.ensureVisible(find.byKey(Key('toggle_daily_task_$createdTaskId')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(Key('toggle_daily_task_$createdTaskId')));
     await tester.pumpAndSettle();
 
-    // 이전 날짜('<') 이동 시 09월 08일 화면과 독립 데이터, '오늘' 점프 버튼 표시
+    // 할 일 수정
+    await tester.tap(find.byKey(Key('daily_task_menu_$createdTaskId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('edit_daily_task_$createdTaskId')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('daily_task_title_field')),
+      '영단어 Day 3~4 암기',
+    );
+    await tester.ensureVisible(find.byKey(const Key('save_daily_task_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_daily_task_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('영단어 Day 3~4 암기'), findsOneWidget);
+
+    // 이전 날짜('<') 이동 후 독립 데이터 및 '오늘' 복귀 확인
     await tester.ensureVisible(find.byKey(const Key('prev_day_button')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('prev_day_button')));
     await tester.pumpAndSettle();
-
     expect(
-      tester.widget<Text>(find.byKey(const Key('planner_day_text'))).data,
-      '08일',
-    );
-    expect(
-      tester.widget<Text>(find.byKey(const Key('planner_weekday_text'))).data,
-      'TUE · 화',
+      tester.widget<Text>(find.byKey(const Key('planner_full_date_text'))).data,
+      '2026년 09월 08일 (화)',
     );
     expect(
       tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
-      '00H 00M',
+      '00시간 00분',
     );
     expect(find.byKey(const Key('today_jump_button')), findsOneWidget);
 
-    // '오늘' 복귀
     await tester.tap(find.byKey(const Key('today_jump_button')));
     await tester.pumpAndSettle();
     expect(
-      tester.widget<Text>(find.byKey(const Key('planner_day_text'))).data,
-      '09일',
-    );
-    expect(
       tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
-      '01H 00M',
+      '00시간 40분',
     );
 
-    // 앱 재시작 시뮬레이션 후 일간 플래너 기록 유지 확인
+    // 앱 재시작 후 영속성 확인
     await tester.pumpWidget(
       Grade5PlannerApp(
         key: UniqueKey(),
@@ -1054,16 +1184,12 @@ void main() {
 
     expect(
       tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
-      '01H 00M',
+      '00시간 40분',
     );
-    expect(
-      find.text('공부할 때의 고통은 잠깐이지만 못 배운 고통은 평생이다'),
-      findsOneWidget,
-    );
-    expect(find.text('개념원리 III-4.01 풀기'), findsOneWidget);
+    expect(find.text('영단어 Day 3~4 암기'), findsOneWidget);
   });
 
-  testWidgets('폭 360px 작은 화면에서 일간 플래너 TASKS·TIMETABLE 병합 블록이 오버플로우 없이 렌더링된다', (
+  testWidgets('폭 360px 작은 화면에서 새벽 시간 펼치기·한눈에 보기(압축 뷰)가 다크·라이트 모드 모두 오버플로우 없이 렌더링된다', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(360, 640);
@@ -1080,21 +1206,52 @@ void main() {
       tasks: const <DailyTaskItem>[
         DailyTaskItem(
           id: 'p1',
+          subjectId: 's_kor',
           subjectTag: '국어',
           title: '매삼비 17일차 지문 분석 및 채점 후 오답 정리',
           isDone: true,
         ),
         DailyTaskItem(
           id: 'p2',
-          subjectTag: '수학',
+          subjectId: 's_math',
+          subjectTag: '수학Ⅱ',
           title: 'RPM 13-04까지 풀기',
           isDone: false,
         ),
       ],
-      completedSlots: const <int>[0, 1, 6, 7, 8, 38, 39],
+      slotSubjects: const <int, String>{
+        0: 's_kor',
+        1: 's_kor',
+        2: 's_kor',
+        18: 's_math',
+        19: 's_math',
+        120: 's_math',
+      },
     );
 
     SharedPreferences.setMockInitialValues(<String, Object>{
+      PlannerStorage.sessionsKey: jsonEncode(<Map<String, dynamic>>[
+        ExamSession(
+          id: PlannerStorage.defaultSessionId,
+          examInfo: ExamInfo(title: '2학기 중간고사'),
+          subjects: const <StudySubject>[
+            StudySubject(
+              id: 's_kor',
+              name: '국어',
+              credits: 4,
+              targetGrade: 1,
+              colorIndex: 0,
+            ),
+            StudySubject(
+              id: 's_math',
+              name: '수학Ⅱ',
+              credits: 4,
+              targetGrade: 1,
+              colorIndex: 1,
+            ),
+          ],
+        ).toJson(),
+      ]),
       PlannerStorage.dailyPlannerPagesKey: jsonEncode(<String, dynamic>{
         '2026-09-09': seedPage.toJson(),
       }),
@@ -1108,10 +1265,29 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(
       tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
-      '03H 30M',
+      '01시간 00분',
     );
 
-    await tester.ensureVisible(find.byKey(const Key('timetable_slot_39')));
+    // 새벽 01~05시 펼치기
+    await tester.ensureVisible(find.byKey(const Key('tt_toggle_dawn_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_toggle_dawn_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('새벽 접기'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 한눈에 보기(압축 뷰) 토글
+    await tester.ensureVisible(
+      find.byKey(const Key('planner_compact_view_toggle')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('planner_compact_view_toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('일반 뷰'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 라이트 모드(#F4F6F9 / #FFFFFF / #E5E8EB) 전환 후 무오버플로우 확인
+    await tester.tap(find.byKey(const Key('planner_toggle_theme_button')));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
@@ -1560,7 +1736,7 @@ void main() {
       dailyPages: <String, DailyPlannerPage>{
         '2026-01-01': const DailyPlannerPage(
           dateKey: '2026-01-01',
-          completedSlots: <int>[0],
+          slotSubjects: <int, String>{0: DailyPlannerPage.defaultSubjectId},
         ),
         '2026-01-02': const DailyPlannerPage(dateKey: '2026-01-02'), // 빈 페이지 제외
         '2025-12-31': const DailyPlannerPage(
@@ -1624,10 +1800,11 @@ void main() {
     expect(find.byKey(const Key('planner_rgb_mini_badge')), findsOneWidget);
     expect(find.textContaining('0 / 365일'), findsOneWidget);
 
-    // 타임테이블 30분 칸 1개 클릭 -> 미니 배지 즉시 1 / 365일 반영
-    await tester.ensureVisible(find.byKey(const Key('timetable_slot_0')));
+    // 타임테이블 10분 칸 1개 클릭 -> 미니 배지 즉시 1 / 365일 반영
+    final gridFinder = find.byKey(const Key('daily_timetable_grid_surface'));
+    await tester.ensureVisible(gridFinder);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('timetable_slot_0')));
+    await tester.tapAt(tester.getTopLeft(gridFinder) + const Offset(28, 12));
     await tester.pumpAndSettle();
     expect(find.textContaining('1 / 365일'), findsOneWidget);
 
@@ -3149,6 +3326,80 @@ void main() {
     await tester.tap(find.byKey(const Key('toggle_theme_button')));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('순공 타이머 종료·저장 시 공부 시간대의 10분 타임테이블 칸이 과목 형광펜 색으로 자동 채워진다', (
+    WidgetTester tester,
+  ) async {
+    var fakeNow = DateTime(2026, 9, 9, 9, 0, 0);
+    DateTime clock() => fakeNow;
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(enableMobileAds: false, clock: clock),
+    );
+    await tester.pumpAndSettle();
+
+    // 수학Ⅱ 과목 추가 (버터 옐로우 #FDE68A = index 4 선택)
+    await tester.ensureVisible(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('subject_name_field')), '수학Ⅱ');
+    await tester.ensureVisible(find.byKey(const Key('subject_color_4')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('subject_color_4')));
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    final sessions = await PlannerStorage(preferences: prefs).loadSessions();
+    final mathId = sessions.first.subjects.first.id;
+
+    // 09:00 ~ 09:30 순공 시작 후 종료·저장
+    await tester.ensureVisible(find.byKey(Key('start_focus_$mathId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('start_focus_$mathId')));
+    await tester.pumpAndSettle();
+
+    fakeNow = DateTime(2026, 9, 9, 9, 30, 0);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('focus_finish_save_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('focus_complete_confirm_button')));
+    await tester.pumpAndSettle();
+
+    // 플래너 탭으로 이동 -> 09:00~09:30 (슬롯 18, 19, 20, 총 30분) 자동 채움 확인
+    await _goBottomTab(tester, '플래너');
+    expect(
+      tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
+      '00시간 30분',
+    );
+    final painter = tester
+        .widget<CustomPaint>(find.byKey(const Key('daily_timetable_custom_paint')))
+        .painter! as TenMinuteTimetablePainter;
+    expect(painter.slotSubjects.keys.toList(), <int>[18, 19, 20]);
+    expect(painter.colorForSlot(18), const Color(0xFFFDE68A));
+    expect(painter.colorForSlot(19), const Color(0xFFFDE68A));
+    expect(painter.colorForSlot(20), const Color(0xFFFDE68A));
+
+    // 자동 채워진 09:00 칸 탭 시 구간 안내 배지 확인
+    final gridFinder = find.byKey(const Key('daily_timetable_grid_surface'));
+    await tester.ensureVisible(gridFinder);
+    await tester.pumpAndSettle();
+    final gridTopLeft = tester.getTopLeft(gridFinder);
+    final gridSize = tester.getSize(gridFinder);
+    final colWidth = (gridSize.width - 22.0) / 6.0;
+    await tester.tapAt(
+      gridTopLeft + Offset(22.0 + 0.5 * colWidth, 3.5 * 28.0),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tt_slot_info_text'))).data,
+      '09:00~09:30 · 수학Ⅱ (30분)',
+    );
   });
 }
 

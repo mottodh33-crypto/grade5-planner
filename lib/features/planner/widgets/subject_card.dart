@@ -35,7 +35,7 @@ class SubjectCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final subjectColor = AppSubjectColors.at(subject.colorIndex);
+    final subjectColor = AppHighlighterPalette.colorAt(subject.colorIndex);
     final hasMemo = subject.scopeMemo.trim().isNotEmpty;
     final isComplete = subject.completedCount == StudySubject.totalSteps;
 

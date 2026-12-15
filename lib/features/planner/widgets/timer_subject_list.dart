@@ -230,7 +230,7 @@ class _TimerSubjectRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final accent = AppSubjectColors.at(subject.colorIndex);
+    final accent = AppHighlighterPalette.colorAt(subject.colorIndex);
     final hasMemo = subject.scopeMemo.trim().isNotEmpty;
     final shareRatio = totalFocusSeconds <= 0
         ? 0.0
@@ -260,7 +260,7 @@ class _TimerSubjectRow extends StatelessWidget {
                 child: Icon(
                   Icons.play_arrow_rounded,
                   size: 26,
-                  color: Color(0xFFFFFFFF),
+                  color: AppHighlighterPalette.inkColor,
                 ),
               ),
             ),

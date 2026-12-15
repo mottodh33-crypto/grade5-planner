@@ -275,7 +275,7 @@ class _SubjectBreakdownRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final accent = AppSubjectColors.at(subject.colorIndex);
+    final accent = AppHighlighterPalette.colorAt(subject.colorIndex);
     final percent = totalSubjectFocus == 0
         ? 0
         : ((subject.focusSeconds / totalSubjectFocus) * 100).round();

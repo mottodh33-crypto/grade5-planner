@@ -45,10 +45,10 @@ class AppPalette extends ThemeExtension<AppPalette> {
 
   /// 기존 DESIGN.md 기준 밝은 화이트 · 코발트 블루 팔레트.
   static const AppPalette light = AppPalette(
-    background: Color(0xFFF2F4F7),
+    background: Color(0xFFF4F6F9),
     surface: Color(0xFFFFFFFF),
-    surfaceElevated: Color(0xFFF3F5F8),
-    border: Color(0xFFE6EAF0),
+    surfaceElevated: Color(0xFFF4F6F9),
+    border: Color(0xFFE5E8EB),
     primary: Color(0xFF2563EB),
     primaryTint: Color(0x142563EB),
     onPrimary: Color(0xFFFFFFFF),
@@ -129,5 +129,163 @@ abstract final class AppSubjectColors {
   static Color at(int index) {
     final normalized = ((index % palette.length) + palette.length) % palette.length;
     return palette[normalized];
+  }
+}
+
+/// 16색 파스텔 형광펜 프리셋 항목.
+class HighlighterColorPreset {
+  const HighlighterColorPreset({
+    required this.index,
+    required this.name,
+    required this.color,
+    required this.family,
+  });
+
+  final int index;
+  final String name;
+  final Color color;
+  final String family;
+}
+
+/// 종이 스터디 플래너 · 10분 타임테이블 공용 16색 파스텔 형광펜 팔레트.
+abstract final class AppHighlighterPalette {
+  /// 어떤 형광펜 배경 위에서도 고대비를 보장하는 고정 진한 먹색 글자 컬러.
+  static const Color inkColor = Color(0xFF111827);
+
+  static const List<HighlighterColorPreset> presets = <HighlighterColorPreset>[
+    HighlighterColorPreset(
+      index: 0,
+      name: '스카이 블루',
+      color: Color(0xFF93C5FD),
+      family: 'blue',
+    ),
+    HighlighterColorPreset(
+      index: 1,
+      name: '살구 오렌지',
+      color: Color(0xFFFDBA74),
+      family: 'orange',
+    ),
+    HighlighterColorPreset(
+      index: 2,
+      name: '민트 그린',
+      color: Color(0xFF86EFAC),
+      family: 'green',
+    ),
+    HighlighterColorPreset(
+      index: 3,
+      name: '라벤더',
+      color: Color(0xFFC4B5FD),
+      family: 'purple',
+    ),
+    HighlighterColorPreset(
+      index: 4,
+      name: '버터 옐로우',
+      color: Color(0xFFFDE68A),
+      family: 'yellow',
+    ),
+    HighlighterColorPreset(
+      index: 5,
+      name: '로즈 핑크',
+      color: Color(0xFFF9A8D4),
+      family: 'pink',
+    ),
+    HighlighterColorPreset(
+      index: 6,
+      name: '아쿠아 틸',
+      color: Color(0xFF99F6E4),
+      family: 'teal',
+    ),
+    HighlighterColorPreset(
+      index: 7,
+      name: '소프트 코랄',
+      color: Color(0xFFFCA5A5),
+      family: 'coral',
+    ),
+    HighlighterColorPreset(
+      index: 8,
+      name: '라임 연두',
+      color: Color(0xFFD9F99D),
+      family: 'lime',
+    ),
+    HighlighterColorPreset(
+      index: 9,
+      name: '페리윙클',
+      color: Color(0xFFA5B4FC),
+      family: 'blue',
+    ),
+    HighlighterColorPreset(
+      index: 10,
+      name: '피치 크림',
+      color: Color(0xFFFED7AA),
+      family: 'orange',
+    ),
+    HighlighterColorPreset(
+      index: 11,
+      name: '세이지 민트',
+      color: Color(0xFFA7F3D0),
+      family: 'green',
+    ),
+    HighlighterColorPreset(
+      index: 12,
+      name: '베이비 라일락',
+      color: Color(0xFFE9D5FF),
+      family: 'purple',
+    ),
+    HighlighterColorPreset(
+      index: 13,
+      name: '체리 블라썸',
+      color: Color(0xFFFBCFE8),
+      family: 'pink',
+    ),
+    HighlighterColorPreset(
+      index: 14,
+      name: '샌드 베이지',
+      color: Color(0xFFE7D5C0),
+      family: 'beige',
+    ),
+    HighlighterColorPreset(
+      index: 15,
+      name: '쿨 그레이',
+      color: Color(0xFFCBD5E1),
+      family: 'gray',
+    ),
+  ];
+
+  static int normalizeIndex(int index) {
+    return ((index % presets.length) + presets.length) % presets.length;
+  }
+
+  static HighlighterColorPreset presetAt(int index) {
+    return presets[normalizeIndex(index)];
+  }
+
+  static Color colorAt(int index) => presetAt(index).color;
+
+  /// 기존 과목에서 미사용한 색 중 직전 과목과 다른 계열을 우선 자동 배정한다.
+  static int nextAutoColorIndex(
+    Iterable<int> existingColorIndices, {
+    int? lastColorIndex,
+  }) {
+    final used = existingColorIndices.map(normalizeIndex).toSet();
+    final lastFamily =
+        lastColorIndex == null ? null : presetAt(lastColorIndex).family;
+
+    for (final preset in presets) {
+      if (!used.contains(preset.index) &&
+          (lastFamily == null || preset.family != lastFamily)) {
+        return preset.index;
+      }
+    }
+    for (final preset in presets) {
+      if (!used.contains(preset.index)) {
+        return preset.index;
+      }
+    }
+    for (final preset in presets) {
+      if (lastFamily == null || preset.family != lastFamily) {
+        return preset.index;
+      }
+    }
+    return 0;
   }
 }

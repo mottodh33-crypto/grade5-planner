@@ -136,7 +136,7 @@ class _SubjectGradeCardState extends State<SubjectGradeCard> {
                 width: 10,
                 height: 10,
                 decoration: BoxDecoration(
-                  color: AppSubjectColors.at(subject.colorIndex),
+                  color: AppHighlighterPalette.colorAt(subject.colorIndex),
                   shape: BoxShape.circle,
                 ),
               ),

@@ -39,6 +39,7 @@ class StudyPlannerHubScreen extends StatefulWidget {
     super.key,
     required this.sessions,
     required this.activeSession,
+    this.allSubjects = const <StudySubject>[],
     required this.studyLogs,
     required this.selectedDate,
     required this.isSelectedDateToday,
@@ -69,13 +70,15 @@ class StudyPlannerHubScreen extends StatefulWidget {
     required this.onJumpToday,
     required this.onSaveDailyQuote,
     required this.onAddDailyTask,
+    required this.onUpdateDailyTask,
     required this.onToggleDailyTask,
     required this.onDeleteDailyTask,
-    required this.onToggleDailyTimeSlot,
+    required this.onUpdateDailyTimeSlots,
   });
 
   final List<ExamSession> sessions;
   final ExamSession activeSession;
+  final List<StudySubject> allSubjects;
   final List<StudyLogEntry> studyLogs;
   final DateTime selectedDate;
   final bool isSelectedDateToday;
@@ -104,17 +107,22 @@ class StudyPlannerHubScreen extends StatefulWidget {
   final Future<void> Function(String subjectId) onDeleteSubject;
   final Future<void> Function(StudyLogEntry entry) onAddStudyLog;
   final Future<void> Function(String logId) onDeleteStudyLog;
-  final Future<void> Function(StudySubject subject, int elapsedSeconds)
-      onSaveFocusSession;
+  final Future<void> Function(
+    StudySubject subject,
+    int elapsedSeconds, {
+    List<FocusTimeSegment> segments,
+  }) onSaveFocusSession;
   final VoidCallback onPrevDate;
   final VoidCallback onNextDate;
   final ValueChanged<DateTime> onSelectDate;
   final VoidCallback onJumpToday;
   final Future<void> Function(String quote) onSaveDailyQuote;
   final Future<void> Function(DailyTaskItem task) onAddDailyTask;
+  final Future<void> Function(DailyTaskItem task) onUpdateDailyTask;
   final Future<void> Function(String taskId) onToggleDailyTask;
   final Future<void> Function(String taskId) onDeleteDailyTask;
-  final Future<void> Function(int slotIndex) onToggleDailyTimeSlot;
+  final Future<void> Function(Map<int, String> nextSlotSubjects)
+      onUpdateDailyTimeSlots;
 
   @override
   State<StudyPlannerHubScreen> createState() => _StudyPlannerHubScreenState();
@@ -122,6 +130,7 @@ class StudyPlannerHubScreen extends StatefulWidget {
 
 class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
   _PlannerHubTab _tab = _PlannerHubTab.daily;
+  bool _isCompactPlannerView = false;
   final ScrollController _scrollController = ScrollController();
 
   @override
@@ -180,14 +189,18 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
     HapticFeedback.lightImpact();
     final created = await showSubjectFormSheet(
       context,
-      defaultColorIndex: widget.activeSession.subjects.length,
+      existingSubjects: widget.activeSession.subjects,
     );
     if (created == null) return;
     await widget.onAddSubject(created);
   }
 
   Future<void> _editSubject(BuildContext context, StudySubject target) async {
-    final updated = await showSubjectFormSheet(context, initial: target);
+    final updated = await showSubjectFormSheet(
+      context,
+      initial: target,
+      existingSubjects: widget.activeSession.subjects,
+    );
     if (updated == null) return;
     await widget.onUpdateSubject(updated);
   }
@@ -213,8 +226,11 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
           clock: widget.clock,
           dndService: widget.dndService,
           autoDndEnabled: widget.autoDndEnabled,
-          onSaveFocus: (elapsedSeconds) =>
-              widget.onSaveFocusSession(subject, elapsedSeconds),
+          onSaveFocus: (elapsedSeconds, segments) => widget.onSaveFocusSession(
+            subject,
+            elapsedSeconds,
+            segments: segments,
+          ),
         ),
       ),
     );
@@ -240,13 +256,30 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
     await widget.onSaveDailyQuote(updatedQuote);
   }
 
-  Future<void> _addDailyTask(BuildContext context) async {
+  Future<void> _addDailyTask(
+    BuildContext context, {
+    String? initialSubjectId,
+  }) async {
     final createdTask = await showDailyTaskSheet(
       context,
       subjects: widget.activeSession.subjects,
+      initialSubjectId: initialSubjectId,
     );
     if (createdTask == null) return;
     await widget.onAddDailyTask(createdTask);
+  }
+
+  Future<void> _editDailyTask(
+    BuildContext context,
+    DailyTaskItem task,
+  ) async {
+    final updatedTask = await showDailyTaskSheet(
+      context,
+      subjects: widget.activeSession.subjects,
+      initialTask: task,
+    );
+    if (updatedTask == null) return;
+    await widget.onUpdateDailyTask(updatedTask);
   }
 
   @override
@@ -515,37 +548,65 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                           controller: _scrollController,
                           keyboardDismissBehavior:
                               ScrollViewKeyboardDismissBehavior.onDrag,
-                          padding: const EdgeInsets.fromLTRB(
-                            AppSpacing.screenHorizontal,
-                            4,
-                            AppSpacing.screenHorizontal,
+                          padding: EdgeInsets.fromLTRB(
+                            (_tab == _PlannerHubTab.daily &&
+                                    _isCompactPlannerView)
+                                ? 10
+                                : AppSpacing.screenHorizontal,
+                            (_tab == _PlannerHubTab.daily &&
+                                    _isCompactPlannerView)
+                                ? 2
+                                : 4,
+                            (_tab == _PlannerHubTab.daily &&
+                                    _isCompactPlannerView)
+                                ? 10
+                                : AppSpacing.screenHorizontal,
                             24,
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: <Widget>[
                       if (_tab == _PlannerHubTab.daily) ...<Widget>[
-                        YearlyRgbMiniBadge(
-                          selectedDate: widget.selectedDate,
-                          dailyPages: widget.dailyPages,
-                          dailyFocusSeconds: widget.dailyFocusSeconds,
-                          studyLogs: widget.studyLogs,
-                          onTap: () => _selectTab(_PlannerHubTab.stats),
-                        ),
-                        const SizedBox(height: AppSpacing.elementGap),
+                        if (!_isCompactPlannerView) ...<Widget>[
+                          YearlyRgbMiniBadge(
+                            selectedDate: widget.selectedDate,
+                            dailyPages: widget.dailyPages,
+                            dailyFocusSeconds: widget.dailyFocusSeconds,
+                            studyLogs: widget.studyLogs,
+                            onTap: () => _selectTab(_PlannerHubTab.stats),
+                          ),
+                          const SizedBox(height: AppSpacing.elementGap),
+                        ],
                         DailyStudySheetCard(
                           selectedDate: widget.selectedDate,
                           isToday: widget.isSelectedDateToday,
                           page: widget.dailyPage,
+                          subjects: subjects,
+                          allSubjects: widget.allSubjects.isNotEmpty
+                              ? widget.allSubjects
+                              : subjects,
+                          isCompactView: _isCompactPlannerView,
+                          onToggleCompactView: () {
+                            setState(() {
+                              _isCompactPlannerView = !_isCompactPlannerView;
+                            });
+                          },
                           onPrevDate: widget.onPrevDate,
                           onNextDate: widget.onNextDate,
                           onPickDate: () => _pickDate(context),
                           onJumpToday: widget.onJumpToday,
                           onEditQuote: () => _editQuote(context),
-                          onAddTask: () => _addDailyTask(context),
+                          onAddSubject: () => _addSubject(context),
+                          onEditSubject: (subject) =>
+                              _editSubject(context, subject),
+                          onAddTask: (subjectId) => _addDailyTask(
+                            context,
+                            initialSubjectId: subjectId,
+                          ),
+                          onEditTask: (task) => _editDailyTask(context, task),
                           onToggleTask: widget.onToggleDailyTask,
                           onDeleteTask: widget.onDeleteDailyTask,
-                          onToggleTimeSlot: widget.onToggleDailyTimeSlot,
+                          onUpdateTimeSlots: widget.onUpdateDailyTimeSlots,
                         ),
                       ] else if (_tab == _PlannerHubTab.textbook) ...<Widget>[
                         ExamSessionBar(

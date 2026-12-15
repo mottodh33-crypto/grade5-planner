@@ -1,7 +1,7 @@
 /// DESIGN.md 기반 모서리 둥글기 토큰.
 abstract final class AppRadius {
-  static const double card = 20.0;
-  static const double control = 14.0;
+  static const double card = 18.0;
+  static const double control = 12.0;
   static const double pill = 999.0;
 }
 

@@ -78,7 +78,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
     HapticFeedback.lightImpact();
     final created = await showSubjectFormSheet(
       context,
-      defaultColorIndex: targetCount,
+      existingSubjects: widget.activeSession.subjects,
     );
     if (created == null) return;
     await widget.onAddSubject(created);

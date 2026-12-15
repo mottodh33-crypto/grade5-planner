@@ -11,6 +11,17 @@ import '../../theme/app_tokens.dart';
 import '../../utils/focus_time_formatter.dart';
 import '../../widgets/flat_card.dart';
 
+/// 한 번의 일시정지 없이 연속 집중한 시작·종료 시각 구간.
+class FocusTimeSegment {
+  const FocusTimeSegment({
+    required this.start,
+    required this.end,
+  });
+
+  final DateTime start;
+  final DateTime end;
+}
+
 /// 하단 탭·배너 없이 집중만 돕는 전체 화면 순공 타이머.
 ///
 /// 특수 권한 없이 Flutter의 [WidgetsBindingObserver]로 앱 이탈을 감지하여
@@ -27,7 +38,10 @@ class FocusTimerScreen extends StatefulWidget {
   });
 
   final StudySubject subject;
-  final Future<void> Function(int elapsedSeconds) onSaveFocus;
+  final Future<void> Function(
+    int elapsedSeconds,
+    List<FocusTimeSegment> segments,
+  ) onSaveFocus;
   final DateTime Function()? clock;
   final DndService? dndService;
   final bool autoDndEnabled;
@@ -41,10 +55,18 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
   Timer? _uiTicker;
   Duration _accumulated = Duration.zero;
   DateTime? _runningStartedAt;
+  final List<FocusTimeSegment> _completedSegments = <FocusTimeSegment>[];
   bool _wasAutoPausedOnExit = false;
   bool _showAutoPausedBanner = false;
   bool _zeroSecondHint = false;
   bool _isSaving = false;
+
+  void _closeCurrentSegment(DateTime endedAt) {
+    final startedAt = _runningStartedAt;
+    if (startedAt != null && !endedAt.isBefore(startedAt)) {
+      _completedSegments.add(FocusTimeSegment(start: startedAt, end: endedAt));
+    }
+  }
 
   DndAvailability _dndAvailability = DndAvailability.unsupported;
   bool _dndActive = false;
@@ -130,8 +152,10 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       if (_isRunning) {
+        final now = _now();
         setState(() {
           _accumulated = _currentElapsed;
+          _closeCurrentSegment(now);
           _runningStartedAt = null;
           _wasAutoPausedOnExit = true;
           _dndActive = false;
@@ -154,7 +178,9 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
     HapticFeedback.lightImpact();
     setState(() {
       if (_isRunning) {
+        final now = _now();
         _accumulated = _currentElapsed;
+        _closeCurrentSegment(now);
         _runningStartedAt = null;
       } else {
         _runningStartedAt = _now();
@@ -178,8 +204,10 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
 
     HapticFeedback.lightImpact();
     final shouldRestoreDnd = _dndActive;
+    final now = _now();
     setState(() {
       _accumulated = _currentElapsed;
+      _closeCurrentSegment(now);
       _runningStartedAt = null;
       _isSaving = true;
       _showAutoPausedBanner = false;
@@ -190,7 +218,10 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
       unawaited(_dnd.restoreDnd());
     }
 
-    await widget.onSaveFocus(elapsedSeconds);
+    await widget.onSaveFocus(
+      elapsedSeconds,
+      List<FocusTimeSegment>.unmodifiable(_completedSegments),
+    );
     if (!mounted) return;
 
     await showDialog<void>(
@@ -281,7 +312,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final subjectColor = AppSubjectColors.at(widget.subject.colorIndex);
+    final subjectColor = AppHighlighterPalette.colorAt(widget.subject.colorIndex);
     final elapsedSeconds = _currentElapsed.inSeconds;
 
     return PopScope(
