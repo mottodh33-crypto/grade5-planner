@@ -284,27 +284,6 @@ class _AppShellState extends State<AppShell> {
     await _saveActiveSession(current.copyWith(subjects: updatedSubjects));
   }
 
-  Future<void> _toggleStudyStep(
-    StudySubject original,
-    String stepLabel,
-    StudySubject updated,
-    bool isNowDone,
-  ) async {
-    await _updateSubject(updated);
-    if (!isNowDone) return;
-
-    final entry = StudyLogEntry(
-      id: _nextId('log'),
-      sessionId: _activeSession.id,
-      sessionTitle: _activeSession.displayTitle,
-      subjectId: original.id,
-      subjectName: original.name,
-      actionLabel: '$stepLabel 완료',
-      recordedAt: _now(),
-    );
-    await _addStudyLog(entry);
-  }
-
   Future<void> _recordFocusSession(
     StudySubject subject,
     int elapsedSeconds, {
@@ -578,7 +557,6 @@ class _AppShellState extends State<AppShell> {
           onJumpToday: _jumpToToday,
           dailyGoalMinutes: _dailyGoalMinutes,
           onUpdateDailyGoalMinutes: _updateDailyGoalMinutes,
-          onOpenTextbookTab: () => _onTabSelected(2),
         );
       case 1:
         return CsatModeScreen(
@@ -603,23 +581,15 @@ class _AppShellState extends State<AppShell> {
           dailyPages: _dailyPages,
           selectedDateFocusSeconds: _selectedDateFocusSeconds,
           dailyFocusSeconds: _dailyFocusSeconds,
-          dndService: _dndService,
-          autoDndEnabled: _csatSettings.autoDndEnabled,
-          clock: widget.clock,
           isDarkMode: widget.isDarkMode,
           onToggleThemeMode: widget.onToggleThemeMode,
           isLoading: _isLoading,
-          onSelectSession: _selectSession,
-          onCreateSession: () => _openCreateSession(),
           onSaveExamInfo: _saveExamInfo,
           onDeleteActiveSession: _deleteActiveSession,
           onAddSubject: _addSubject,
           onUpdateSubject: _updateSubject,
-          onToggleStudyStep: _toggleStudyStep,
-          onDeleteSubject: _deleteSubject,
           onAddStudyLog: _addStudyLog,
           onDeleteStudyLog: _deleteStudyLog,
-          onSaveFocusSession: _recordFocusSession,
           onPrevDate: () => _shiftSelectedDate(-1),
           onNextDate: () => _shiftSelectedDate(1),
           onSelectDate: _selectDate,

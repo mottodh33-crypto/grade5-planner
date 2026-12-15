@@ -6,34 +6,26 @@ import '../../models/exam_info.dart';
 import '../../models/exam_session.dart';
 import '../../models/study_log_entry.dart';
 import '../../models/study_subject.dart';
-import '../../services/dnd_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
 import '../../theme/app_tokens.dart';
-import '../../widgets/exam_session_bar.dart';
-import '../../widgets/flat_card.dart';
-import '../../widgets/progress_bar.dart';
 import '../../widgets/segmented_pill_bar.dart';
-import '../focus/focus_timer_screen.dart';
 import 'widgets/daily_quote_sheet.dart';
 import 'widgets/daily_study_sheet_card.dart';
 import 'widgets/daily_task_sheet.dart';
-import 'widgets/delete_confirm_dialog.dart';
 import 'widgets/exam_info_sheet.dart';
 import 'widgets/study_log_card.dart';
 import 'widgets/study_log_sheet.dart';
 import 'widgets/study_stats_card.dart';
-import 'widgets/subject_card.dart';
 import 'widgets/subject_form_sheet.dart';
 import 'widgets/yearly_rgb_ring_card.dart';
 
 enum _PlannerHubTab {
   daily,
-  textbook,
   stats,
 }
 
-/// 3번 탭('플래너'): 일간 플래너 · 교재 회독 · 365일 RGB 통계를 모아보는 전용 허브.
+/// 3번 탭('플래너'): 일간 스터디 플래너 · 365일 RGB 통계를 모아보는 전용 허브.
 class StudyPlannerHubScreen extends StatefulWidget {
   const StudyPlannerHubScreen({
     super.key,
@@ -47,23 +39,15 @@ class StudyPlannerHubScreen extends StatefulWidget {
     required this.dailyPages,
     required this.selectedDateFocusSeconds,
     required this.dailyFocusSeconds,
-    required this.dndService,
-    required this.autoDndEnabled,
-    this.clock,
     this.isDarkMode = true,
     this.onToggleThemeMode,
     required this.isLoading,
-    required this.onSelectSession,
-    required this.onCreateSession,
     required this.onSaveExamInfo,
     required this.onDeleteActiveSession,
     required this.onAddSubject,
     required this.onUpdateSubject,
-    required this.onToggleStudyStep,
-    required this.onDeleteSubject,
     required this.onAddStudyLog,
     required this.onDeleteStudyLog,
-    required this.onSaveFocusSession,
     required this.onPrevDate,
     required this.onNextDate,
     required this.onSelectDate,
@@ -86,32 +70,15 @@ class StudyPlannerHubScreen extends StatefulWidget {
   final Map<String, DailyPlannerPage> dailyPages;
   final int selectedDateFocusSeconds;
   final Map<String, int> dailyFocusSeconds;
-  final DndService dndService;
-  final bool autoDndEnabled;
-  final DateTime Function()? clock;
   final bool isDarkMode;
   final VoidCallback? onToggleThemeMode;
   final bool isLoading;
-  final ValueChanged<String> onSelectSession;
-  final VoidCallback onCreateSession;
   final Future<void> Function(ExamInfo info) onSaveExamInfo;
   final Future<void> Function() onDeleteActiveSession;
   final Future<void> Function(StudySubject subject) onAddSubject;
   final Future<void> Function(StudySubject subject) onUpdateSubject;
-  final Future<void> Function(
-    StudySubject original,
-    String stepLabel,
-    StudySubject updated,
-    bool isNowDone,
-  ) onToggleStudyStep;
-  final Future<void> Function(String subjectId) onDeleteSubject;
   final Future<void> Function(StudyLogEntry entry) onAddStudyLog;
   final Future<void> Function(String logId) onDeleteStudyLog;
-  final Future<void> Function(
-    StudySubject subject,
-    int elapsedSeconds, {
-    List<FocusTimeSegment> segments,
-  }) onSaveFocusSession;
   final VoidCallback onPrevDate;
   final VoidCallback onNextDate;
   final ValueChanged<DateTime> onSelectDate;
@@ -205,37 +172,6 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
     await widget.onUpdateSubject(updated);
   }
 
-  Future<void> _deleteSubject(
-    BuildContext context,
-    StudySubject target,
-  ) async {
-    final confirmed = await showDeleteConfirmDialog(context, subject: target);
-    if (!confirmed) return;
-    await widget.onDeleteSubject(target.id);
-  }
-
-  Future<void> _openFocusTimer(
-    BuildContext context,
-    StudySubject subject,
-  ) async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    await Navigator.of(context, rootNavigator: true).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => FocusTimerScreen(
-          subject: subject,
-          clock: widget.clock,
-          dndService: widget.dndService,
-          autoDndEnabled: widget.autoDndEnabled,
-          onSaveFocus: (elapsedSeconds, segments) => widget.onSaveFocusSession(
-            subject,
-            elapsedSeconds,
-            segments: segments,
-          ),
-        ),
-      ),
-    );
-  }
-
   Future<void> _openStudyLogSheet(BuildContext context) async {
     final created = await showStudyLogSheet(
       context,
@@ -287,11 +223,6 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
     final palette = AppPalette.of(context);
     final examInfo = widget.activeSession.examInfo;
     final subjects = widget.activeSession.subjects;
-    final totalCompleted = widget.activeSession.totalCompletedSteps;
-    final totalSteps = widget.activeSession.totalSteps;
-    final overallProgress =
-        totalSteps == 0 ? 0.0 : totalCompleted / totalSteps;
-    final overallPercent = (overallProgress * 100).round();
     final dateText =
         '${widget.selectedDate.month}. ${widget.selectedDate.day} (${koreanWeekdayShort(widget.selectedDate)})';
     final hasExamDate = examInfo.examDate != null;
@@ -527,11 +458,6 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                   value: _PlannerHubTab.daily,
                                 ),
                                 (
-                                  key: Key('planner_tab_textbook'),
-                                  label: '교재',
-                                  value: _PlannerHubTab.textbook,
-                                ),
-                                (
                                   key: Key('planner_tab_stats'),
                                   label: '통계',
                                   value: _PlannerHubTab.stats,
@@ -608,175 +534,6 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                           onDeleteTask: widget.onDeleteDailyTask,
                           onUpdateTimeSlots: widget.onUpdateDailyTimeSlots,
                         ),
-                      ] else if (_tab == _PlannerHubTab.textbook) ...<Widget>[
-                        ExamSessionBar(
-                          sessions: widget.sessions,
-                          activeSessionId: widget.activeSession.id,
-                          onSelectSession: widget.onSelectSession,
-                          onCreateSession: widget.onCreateSession,
-                        ),
-                        const SizedBox(height: 12),
-                        FlatCard(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: <Widget>[
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: <Widget>[
-                                  Flexible(
-                                    child: Text(
-                                      '전체 회독 진행률',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppTextStyles.caption(context),
-                                    ),
-                                  ),
-                                  const SizedBox(width: AppSpacing.elementGap),
-                                  Text(
-                                    '$totalCompleted / $totalSteps 완료 · $overallPercent%',
-                                    key: const Key('overall_progress_text'),
-                                    style: AppTextStyles.tabular(
-                                      AppTextStyles.caption(context).copyWith(
-                                        fontWeight: FontWeight.w700,
-                                        color: (totalSteps > 0 &&
-                                                totalCompleted == totalSteps)
-                                            ? palette.primary
-                                            : palette.textPrimary,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              StudyProgressBar(progress: overallProgress),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.sectionGap),
-                        Row(
-                          children: <Widget>[
-                            Expanded(
-                              child: Text(
-                                '과목별 교재 · 회독 (${subjects.length})',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTextStyles.tabular(
-                                  AppTextStyles.title(context),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.elementGap),
-                            FilledButton(
-                              key: const Key('textbook_add_subject_button'),
-                              onPressed: () => _addSubject(context),
-                              style: FilledButton.styleFrom(
-                                minimumSize: const Size(0, 42),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 10,
-                                ),
-                              ),
-                              child: const Text('+ 과목 추가'),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.elementGap),
-                        if (subjects.isEmpty)
-                          FlatCard(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                Container(
-                                  width: 44,
-                                  height: 44,
-                                  decoration: BoxDecoration(
-                                    color: palette.primaryTint,
-                                    borderRadius: BorderRadius.circular(
-                                      AppRadius.control,
-                                    ),
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Icon(
-                                    Icons.fact_check_outlined,
-                                    size: 22,
-                                    color: palette.primary,
-                                  ),
-                                ),
-                                const SizedBox(height: AppSpacing.sectionGap),
-                                Text(
-                                  '등록된 시험 과목이 없어요',
-                                  style: AppTextStyles.title(context),
-                                ),
-                                const SizedBox(height: AppSpacing.elementGap),
-                                Text(
-                                  '과목을 추가하고 1회독, 2회독, 3회독, 오답정리 단계를 하나씩 체크해 보세요.',
-                                  style: AppTextStyles.body(context),
-                                ),
-                                const SizedBox(height: AppSpacing.sectionGap),
-                                SizedBox(
-                                  width: double.infinity,
-                                  child: FilledButton(
-                                    key: const Key(
-                                      'textbook_empty_add_subject_button',
-                                    ),
-                                    onPressed: () => _addSubject(context),
-                                    child: const Text('+ 첫 과목 추가하기'),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        else
-                          for (var i = 0; i < subjects.length; i++) ...<Widget>[
-                            if (i > 0)
-                              const SizedBox(height: AppSpacing.elementGap),
-                            SubjectCard(
-                              subject: subjects[i],
-                              onEdit: () => _editSubject(context, subjects[i]),
-                              onDelete: () =>
-                                  _deleteSubject(context, subjects[i]),
-                              onToggleRound1: () {
-                                final nextDone = !subjects[i].round1Done;
-                                widget.onToggleStudyStep(
-                                  subjects[i],
-                                  '1회독',
-                                  subjects[i].copyWith(round1Done: nextDone),
-                                  nextDone,
-                                );
-                              },
-                              onToggleRound2: () {
-                                final nextDone = !subjects[i].round2Done;
-                                widget.onToggleStudyStep(
-                                  subjects[i],
-                                  '2회독',
-                                  subjects[i].copyWith(round2Done: nextDone),
-                                  nextDone,
-                                );
-                              },
-                              onToggleRound3: () {
-                                final nextDone = !subjects[i].round3Done;
-                                widget.onToggleStudyStep(
-                                  subjects[i],
-                                  '3회독',
-                                  subjects[i].copyWith(round3Done: nextDone),
-                                  nextDone,
-                                );
-                              },
-                              onToggleWrongNote: () {
-                                final nextDone = !subjects[i].wrongNoteDone;
-                                widget.onToggleStudyStep(
-                                  subjects[i],
-                                  '오답정리',
-                                  subjects[i].copyWith(wrongNoteDone: nextDone),
-                                  nextDone,
-                                );
-                              },
-                              onStartFocus: () =>
-                                  _openFocusTimer(context, subjects[i]),
-                            ),
-                          ],
                       ] else ...<Widget>[
                         YearlyRgbRingCard(
                           selectedDate: widget.selectedDate,

@@ -17,7 +17,6 @@ class TimerSubjectList extends StatelessWidget {
     required this.onStartFocus,
     required this.onEditSubject,
     required this.onDeleteSubject,
-    required this.onOpenTextbookTab,
     this.onQuickAddSubject,
   });
 
@@ -35,7 +34,6 @@ class TimerSubjectList extends StatelessWidget {
   final ValueChanged<StudySubject> onStartFocus;
   final ValueChanged<StudySubject> onEditSubject;
   final ValueChanged<StudySubject> onDeleteSubject;
-  final VoidCallback onOpenTextbookTab;
   final ValueChanged<String>? onQuickAddSubject;
 
   @override
@@ -161,7 +159,6 @@ class TimerSubjectList extends StatelessWidget {
                     onStartFocus: () => onStartFocus(subjects[i]),
                     onEdit: () => onEditSubject(subjects[i]),
                     onDelete: () => onDeleteSubject(subjects[i]),
-                    onOpenTextbookTab: onOpenTextbookTab,
                   ),
                 ],
               ],
@@ -217,7 +214,6 @@ class _TimerSubjectRow extends StatelessWidget {
     required this.onStartFocus,
     required this.onEdit,
     required this.onDelete,
-    required this.onOpenTextbookTab,
   });
 
   final StudySubject subject;
@@ -225,7 +221,6 @@ class _TimerSubjectRow extends StatelessWidget {
   final VoidCallback onStartFocus;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
-  final VoidCallback onOpenTextbookTab;
 
   @override
   Widget build(BuildContext context) {
@@ -268,7 +263,7 @@ class _TimerSubjectRow extends StatelessWidget {
           const SizedBox(width: 14),
           Expanded(
             child: InkWell(
-              onTap: onOpenTextbookTab,
+              onTap: onEdit,
               borderRadius: BorderRadius.circular(8),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 2),
@@ -284,7 +279,7 @@ class _TimerSubjectRow extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${subject.credits}학점 · 목표 ${subject.targetGrade}등급 · 회독 ${subject.completedCount}/${StudySubject.totalSteps}',
+                      '${subject.credits}학점 · 목표 ${subject.targetGrade}등급',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.tabular(
@@ -370,17 +365,11 @@ class _TimerSubjectRow extends StatelessWidget {
               HapticFeedback.lightImpact();
               if (value == 'edit') {
                 onEdit();
-              } else if (value == 'textbook') {
-                onOpenTextbookTab();
               } else if (value == 'delete') {
                 onDelete();
               }
             },
             itemBuilder: (context) => const <PopupMenuEntry<String>>[
-              PopupMenuItem<String>(
-                value: 'textbook',
-                child: Text('교재 · 회독 체크'),
-              ),
               PopupMenuItem<String>(
                 value: 'edit',
                 child: Text('과목 수정'),

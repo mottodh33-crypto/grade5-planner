@@ -45,7 +45,6 @@ class PlannerScreen extends StatefulWidget {
     required this.onJumpToday,
     this.dailyGoalMinutes = 480,
     this.onUpdateDailyGoalMinutes,
-    this.onOpenTextbookTab,
   });
 
   final List<ExamSession> sessions;
@@ -76,7 +75,6 @@ class PlannerScreen extends StatefulWidget {
   final VoidCallback onJumpToday;
   final int dailyGoalMinutes;
   final Future<void> Function(int minutes)? onUpdateDailyGoalMinutes;
-  final VoidCallback? onOpenTextbookTab;
 
   @override
   State<PlannerScreen> createState() => _PlannerScreenState();
@@ -406,8 +404,6 @@ class _PlannerScreenState extends State<PlannerScreen> {
                             _editSubject(context, subject),
                         onDeleteSubject: (subject) =>
                             _deleteSubject(context, subject),
-                        onOpenTextbookTab: () =>
-                            widget.onOpenTextbookTab?.call(),
                       ),
                     ],
                   ),

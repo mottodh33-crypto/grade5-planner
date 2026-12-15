@@ -292,39 +292,25 @@ void main() {
 
     expect(find.text('수학 I'), findsOneWidget);
     expect(find.text('1단원 함수'), findsOneWidget);
-
-    await _goPlannerSubTab(tester, const Key('planner_tab_textbook'));
-
     expect(find.text('4학점 · 목표 2등급'), findsOneWidget);
-    expect(find.text('0 / 4 완료 · 0%'), findsNWidgets(2));
 
-    await tester.ensureVisible(find.text('1회독'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('1회독'));
-    await tester.pumpAndSettle();
-    expect(find.text('1 / 4 완료 · 25%'), findsNWidgets(2));
+    // 플래너 탭 진입 시 가운데 '교재' 탭이 없고 '일간' · '통계' 2개만 존재하는지 확인
+    await _goBottomTab(tester, '플래너');
+    expect(find.byKey(const Key('planner_tab_daily')), findsOneWidget);
+    expect(find.byKey(const Key('planner_tab_textbook')), findsNothing);
+    expect(find.byKey(const Key('planner_tab_stats')), findsOneWidget);
 
-    await tester.ensureVisible(find.text('2회독'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('2회독'));
-    await tester.pumpAndSettle();
-    expect(find.text('2 / 4 완료 · 50%'), findsNWidgets(2));
+    // 순공 탭으로 돌아와 과목 수정·영속성·삭제 확인
+    await _goBottomTab(tester, '순공');
+    final prefs = await SharedPreferences.getInstance();
+    final sessions = await PlannerStorage(preferences: prefs).loadSessions();
+    final subId = sessions.first.subjects.first.id;
 
-    await tester.ensureVisible(find.text('3회독'));
+    await tester.ensureVisible(find.byKey(Key('subject_menu_$subId')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('3회독'));
+    await tester.tap(find.byKey(Key('subject_menu_$subId')));
     await tester.pumpAndSettle();
-    expect(find.text('3 / 4 완료 · 75%'), findsNWidgets(2));
-
-    await tester.ensureVisible(find.text('오답정리'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('오답정리'));
-    await tester.pumpAndSettle();
-    expect(find.text('4 / 4 완료 · 100%'), findsNWidgets(2));
-
-    await tester.ensureVisible(find.byTooltip('수정'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('수정'));
+    await tester.tap(find.text('과목 수정'));
     await tester.pumpAndSettle();
 
     await tester.enterText(
@@ -341,23 +327,22 @@ void main() {
 
     expect(find.text('수학 II'), findsOneWidget);
     expect(find.text('5학점 · 목표 2등급'), findsOneWidget);
-    expect(find.text('4 / 4 완료 · 100%'), findsNWidgets(2));
 
     await tester.pumpWidget(
       Grade5PlannerApp(key: UniqueKey(), enableMobileAds: false),
     );
     await tester.pumpAndSettle();
-    await _goPlannerSubTab(tester, const Key('planner_tab_textbook'));
 
     expect(find.text('1학기 중간고사'), findsOneWidget);
     expect(find.text('수학 II'), findsOneWidget);
     expect(find.text('5학점 · 목표 2등급'), findsOneWidget);
     expect(find.text('1단원 함수'), findsOneWidget);
-    expect(find.text('4 / 4 완료 · 100%'), findsNWidgets(2));
 
-    await tester.ensureVisible(find.byTooltip('삭제'));
+    await tester.ensureVisible(find.byKey(Key('subject_menu_$subId')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('삭제'));
+    await tester.tap(find.byKey(Key('subject_menu_$subId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('과목 삭제'));
     await tester.pumpAndSettle();
 
     expect(find.text('과목을 삭제할까요?'), findsOneWidget);
@@ -504,21 +489,8 @@ void main() {
     await tester.tap(find.byKey(const Key('save_subject_button')));
     await tester.pumpAndSettle();
 
-    // 1회독 체크 -> 날짜별 공부 로그 자동 누적 확인
-    await _goPlannerSubTab(tester, const Key('planner_tab_textbook'));
-    await tester.ensureVisible(find.text('1회독'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('1회독'));
-    await tester.pumpAndSettle();
-
+    // 통계 서브탭으로 이동 후 '+ 기록 추가'로 수동 공부 시간/메모 기록
     await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
-    await tester.ensureVisible(find.byKey(const Key('total_log_count')));
-    await tester.pumpAndSettle();
-    expect(find.text('1건'), findsOneWidget);
-    expect(find.text('1일'), findsNWidgets(2)); // 공부한 날 + 연속 공부
-    expect(find.text('수학 · 1회독 완료'), findsOneWidget);
-
-    // '+ 기록 추가'로 수동 공부 시간/메모 기록
     await tester.ensureVisible(find.byKey(const Key('add_study_log_button')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add_study_log_button')));
@@ -534,7 +506,8 @@ void main() {
     await tester.tap(find.byKey(const Key('save_study_log_button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('2건'), findsOneWidget);
+    expect(find.text('1건'), findsOneWidget);
+    expect(find.text('1일'), findsNWidgets(2)); // 공부한 날 + 연속 공부
     expect(find.text('누적 학습 시간 50분'), findsOneWidget);
     expect(find.text('수학 · 공부 기록'), findsOneWidget);
 
@@ -596,17 +569,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await _goPlannerSubTab(tester, const Key('planner_tab_textbook'));
+    await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
+    expect(find.text('1건'), findsOneWidget);
+
+    await _openCalculatorFromTimetable(tester, hsMode: true);
     expect(find.byKey(Key('session_chip_${sessions[0].id}')), findsOneWidget);
     expect(find.byKey(Key('session_chip_$secondSessionId')), findsOneWidget);
-    await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
-    expect(find.text('2건'), findsOneWidget);
 
-    // 첫 시험으로 다시 전환 시 기존 회독 상태(25%) 그대로 보존 확인
-    await _goPlannerSubTab(tester, const Key('planner_tab_textbook'));
+    // 첫 시험으로 다시 전환 시 기존 성적(1.00) 그대로 보존 확인
     await tester.tap(find.byKey(Key('session_chip_${sessions[0].id}')));
     await tester.pumpAndSettle();
-    expect(find.text('1 / 4 완료 · 25%'), findsNWidgets(2));
+    expect(find.text('1.00'), findsOneWidget);
   });
 
   testWidgets('폭 360px 작은 화면 및 키보드 viewInsets 환경에서 오버플로우 없이 동작한다', (
@@ -1666,9 +1639,8 @@ void main() {
       expect(tester.takeException(), isNull);
     }
 
+    expect(find.byKey(const Key('planner_tab_textbook')), findsNothing);
     await _goPlannerSubTab(tester, const Key('planner_tab_daily'));
-    expect(tester.takeException(), isNull);
-    await _goPlannerSubTab(tester, const Key('planner_tab_textbook'));
     expect(tester.takeException(), isNull);
     await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
     expect(tester.takeException(), isNull);
@@ -1692,8 +1664,6 @@ void main() {
       await _goBottomTab(tester, label);
       expect(tester.takeException(), isNull);
     }
-    await _goPlannerSubTab(tester, const Key('planner_tab_textbook'));
-    expect(tester.takeException(), isNull);
     await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
     expect(tester.takeException(), isNull);
   });
