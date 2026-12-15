@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_colors.dart';
@@ -49,7 +50,7 @@ abstract final class AppTheme {
       extensions: <ThemeExtension<dynamic>>[palette],
       scaffoldBackgroundColor: palette.background,
       dividerColor: palette.border,
-      splashFactory: InkRipple.splashFactory,
+      splashFactory: kIsWeb ? NoSplash.splashFactory : InkRipple.splashFactory,
       appBarTheme: AppBarTheme(
         backgroundColor: palette.background,
         foregroundColor: palette.textPrimary,

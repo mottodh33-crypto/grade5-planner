@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'data/planner_storage.dart';
@@ -80,6 +81,7 @@ class _Grade5PlannerAppState extends State<Grade5PlannerApp> {
       title: '모두의 시험',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.fromMode(_themeMode),
+      scrollBehavior: const _SmoothAppScrollBehavior(),
       locale: const Locale('ko', 'KR'),
       supportedLocales: const <Locale>[
         Locale('ko', 'KR'),
@@ -96,5 +98,30 @@ class _Grade5PlannerAppState extends State<Grade5PlannerApp> {
         onToggleThemeMode: _toggleThemeMode,
       ),
     );
+  }
+}
+
+/// 모바일 웹(iOS Safari/Chrome) 및 저사양 환경에서 풀스크린 WebGL 스트래치 셰이더를 끄고
+/// 부드러운 스크롤 물리를 적용하는 공용 ScrollBehavior.
+class _SmoothAppScrollBehavior extends MaterialScrollBehavior {
+  const _SmoothAppScrollBehavior();
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) {
+    return child;
+  }
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) {
+    if (kIsWeb) {
+      return const ClampingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      );
+    }
+    return super.getScrollPhysics(context);
   }
 }

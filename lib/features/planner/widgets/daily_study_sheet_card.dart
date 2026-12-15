@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -2788,8 +2789,8 @@ class TenMinuteTimetablePainter extends CustomPainter {
   bool shouldRepaint(covariant TenMinuteTimetablePainter oldDelegate) {
     return oldDelegate.visibleHourCount != visibleHourCount ||
         oldDelegate.rowHeight != rowHeight ||
-        oldDelegate.slotSubjects != slotSubjects ||
-        oldDelegate.subjectColors != subjectColors ||
+        !mapEquals(oldDelegate.slotSubjects, slotSubjects) ||
+        !mapEquals(oldDelegate.subjectColors, subjectColors) ||
         oldDelegate.inspectedSpan != inspectedSpan ||
         oldDelegate.palette != palette;
   }

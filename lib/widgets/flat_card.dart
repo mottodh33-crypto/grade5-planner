@@ -17,18 +17,20 @@ class FlatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    return Container(
-      width: double.infinity,
-      padding: padding,
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        border: Border.all(
-          color: palette.border.withValues(alpha: 0.7),
-          width: 1,
+    return RepaintBoundary(
+      child: Container(
+        width: double.infinity,
+        padding: padding,
+        decoration: BoxDecoration(
+          color: palette.surface,
+          borderRadius: BorderRadius.circular(AppRadius.card),
+          border: Border.all(
+            color: palette.border.withValues(alpha: 0.7),
+            width: 1,
+          ),
         ),
+        child: child,
       ),
-      child: child,
     );
   }
 }

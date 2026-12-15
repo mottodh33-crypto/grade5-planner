@@ -52,3 +52,6 @@ android/key.properties
 **/key.properties
 *.jks
 *.keystore
+
+# Screen recordings / temporary media
+*.mp4

@@ -534,7 +534,7 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                         child: SingleChildScrollView(
                           controller: _scrollController,
                           keyboardDismissBehavior:
-                              ScrollViewKeyboardDismissBehavior.onDrag,
+                              ScrollViewKeyboardDismissBehavior.manual,
                           padding: EdgeInsets.fromLTRB(
                             (_tab == _PlannerHubTab.daily &&
                                     _isCompactPlannerView)
@@ -555,19 +555,21 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                             children: <Widget>[
                       if (_tab == _PlannerHubTab.daily) ...<Widget>[
                         if (!_isCompactPlannerView) ...<Widget>[
-                          WeeklyStripNavigator(
-                            selectedDate: widget.selectedDate,
-                            today: widget.today ?? DateTime.now(),
-                            dailyPages: widget.dailyPages,
-                            dailyFocusSeconds: widget.dailyFocusSeconds,
-                            studyLogs: widget.studyLogs,
-                            subjects: widget.allSubjects.isNotEmpty
-                                ? widget.allSubjects
-                                : subjects,
-                            startOnMonday: widget.weekStartOnMonday,
-                            onSelectDate: widget.onSelectDate,
-                            onToggleStartOnMonday: (value) =>
-                                widget.onToggleWeekStartOnMonday?.call(value),
+                          RepaintBoundary(
+                            child: WeeklyStripNavigator(
+                              selectedDate: widget.selectedDate,
+                              today: widget.today ?? DateTime.now(),
+                              dailyPages: widget.dailyPages,
+                              dailyFocusSeconds: widget.dailyFocusSeconds,
+                              studyLogs: widget.studyLogs,
+                              subjects: widget.allSubjects.isNotEmpty
+                                  ? widget.allSubjects
+                                  : subjects,
+                              startOnMonday: widget.weekStartOnMonday,
+                              onSelectDate: widget.onSelectDate,
+                              onToggleStartOnMonday: (value) =>
+                                  widget.onToggleWeekStartOnMonday?.call(value),
+                            ),
                           ),
                           const SizedBox(height: AppSpacing.elementGap),
                         ],

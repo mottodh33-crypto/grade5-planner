@@ -445,8 +445,9 @@ class _CsatModeScreenState extends State<CsatModeScreen>
               ),
               Expanded(
                 child: SingleChildScrollView(
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  keyboardDismissBehavior: _mode == _ExamTimerMode.manual
+                      ? ScrollViewKeyboardDismissBehavior.onDrag
+                      : ScrollViewKeyboardDismissBehavior.manual,
                   padding: const EdgeInsets.fromLTRB(
                     AppSpacing.screenHorizontal,
                     2,
@@ -726,7 +727,7 @@ class _CsatModeScreenState extends State<CsatModeScreen>
             ],
           ),
         ),
-        ),
+      ),
       ],
     ),
     ),

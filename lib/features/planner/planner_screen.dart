@@ -314,8 +314,9 @@ class _PlannerScreenState extends State<PlannerScreen> {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 540),
                   child: ListView(
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(800),
                     keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
+                        ScrollViewKeyboardDismissBehavior.manual,
                     padding: const EdgeInsets.fromLTRB(
                       AppSpacing.screenHorizontal,
                       AppSpacing.elementGap,

@@ -649,6 +649,7 @@ class _AppShellState extends State<AppShell> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 540),
                 child: ListView(
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(800),
                   padding: const EdgeInsets.fromLTRB(
                     AppSpacing.screenHorizontal,
                     AppSpacing.elementGap,
@@ -679,7 +680,13 @@ class _AppShellState extends State<AppShell> {
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     return GestureDetector(
-      onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+      behavior: HitTestBehavior.translucent,
+      onTap: () {
+        final focus = FocusManager.instance.primaryFocus;
+        if (focus != null && focus.hasPrimaryFocus) {
+          focus.unfocus();
+        }
+      },
       child: Scaffold(
         backgroundColor: palette.background,
         resizeToAvoidBottomInset: false,
