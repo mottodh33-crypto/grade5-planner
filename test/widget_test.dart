@@ -3927,7 +3927,7 @@ void main() {
     expect(leapRange.totalDays, 366);
   });
 
-  testWidgets('2026년 12월 16일 시작해 2027년 1월 17일에 조회해도 끊김 없이 2026 / 2027로 이어지고 웜 아이보리·딥 올리브 내츄럴 테마를 표시한다', (
+  testWidgets('2026년 12월 16일 시작해 2027년 1월 17일에 조회해도 끊김 없이 2026 / 2027로 이어지고 따뜻한 피치·샌드 내츄럴 테마를 표시한다', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(360, 640);
@@ -3952,13 +3952,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 기본 내츄럴 모드: 웜 아이보리 종이(#F5F0E6) + 딥 올리브 그린(#3F5E4D)
+    // 기본 내츄럴 모드: 따뜻한 피치·샌드 종이(#E7C7AD) + 에스프레소(#2B211B)
     final palette = AppPalette.of(
       tester.element(find.byKey(const Key('today_focus_time'))),
     );
     expect(palette.mode, AppThemeMode.natural);
-    expect(palette.background, const Color(0xFFF5F0E6));
-    expect(palette.primary, const Color(0xFF3F5E4D));
+    expect(palette.background, const Color(0xFFE7C7AD));
+    expect(palette.primary, const Color(0xFF2B211B));
 
     // 통계 탭 진입 -> 12/16~1/17 연속 33일 + '2026 / 2027' 표기 확인
     await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
