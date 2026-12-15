@@ -12,6 +12,7 @@ Future<StudySubject?> showSubjectFormSheet(
   StudySubject? initial,
   int? defaultColorIndex,
   List<StudySubject> existingSubjects = const <StudySubject>[],
+  bool plannerQuickMode = false,
 }) {
   return showModalBottomSheet<StudySubject>(
     context: context,
@@ -21,6 +22,7 @@ Future<StudySubject?> showSubjectFormSheet(
       initial: initial,
       defaultColorIndex: defaultColorIndex,
       existingSubjects: existingSubjects,
+      plannerQuickMode: plannerQuickMode,
     ),
   );
 }
@@ -30,11 +32,13 @@ class _SubjectFormSheet extends StatefulWidget {
     this.initial,
     this.defaultColorIndex,
     this.existingSubjects = const <StudySubject>[],
+    this.plannerQuickMode = false,
   });
 
   final StudySubject? initial;
   final int? defaultColorIndex;
   final List<StudySubject> existingSubjects;
+  final bool plannerQuickMode;
 
   @override
   State<_SubjectFormSheet> createState() => _SubjectFormSheetState();
@@ -49,11 +53,13 @@ class _SubjectFormSheetState extends State<_SubjectFormSheet> {
   late int _credits;
   late int _targetGrade;
   late int _colorIndex;
+  late bool _showGradeFields;
 
   @override
   void initState() {
     super.initState();
     final initial = widget.initial;
+    _showGradeFields = !widget.plannerQuickMode;
     _nameController = TextEditingController(text: initial?.name ?? '');
     _memoController = TextEditingController(text: initial?.scopeMemo ?? '');
     _credits = (initial?.credits ?? 4).clamp(1, 10);
@@ -342,10 +348,63 @@ class _SubjectFormSheetState extends State<_SubjectFormSheet> {
                           }),
                         ),
                         const SizedBox(height: AppSpacing.sectionGap),
-                        Text(
-                          '학점 (단위수)',
-                          style: AppTextStyles.bodySemiBold(context),
-                        ),
+                        if (widget.plannerQuickMode) ...<Widget>[
+                          InkWell(
+                            key: const Key('subject_toggle_grade_fields'),
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              setState(
+                                () => _showGradeFields = !_showGradeFields,
+                              );
+                            },
+                            borderRadius:
+                                BorderRadius.circular(AppRadius.control),
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.background,
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.control),
+                                border: Border.all(
+                                  color: palette.border,
+                                  width: 1,
+                                ),
+                              ),
+                              child: Row(
+                                children: <Widget>[
+                                  Expanded(
+                                    child: Text(
+                                      '내신 학점 · 목표 등급 · 메모 설정 (선택)',
+                                      style: AppTextStyles.caption(context)
+                                          .copyWith(
+                                        fontWeight: FontWeight.w600,
+                                        color: palette.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                  Icon(
+                                    _showGradeFields
+                                        ? Icons.keyboard_arrow_up_rounded
+                                        : Icons.keyboard_arrow_down_rounded,
+                                    size: 18,
+                                    color: palette.textSecondary,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (_showGradeFields)
+                            const SizedBox(height: AppSpacing.sectionGap),
+                        ],
+                        if (_showGradeFields) ...<Widget>[
+                          Text(
+                            '학점 (단위수)',
+                            style: AppTextStyles.bodySemiBold(context),
+                          ),
                         const SizedBox(height: AppSpacing.elementGap),
                         Row(
                           children: <Widget>[
@@ -459,17 +518,18 @@ class _SubjectFormSheetState extends State<_SubjectFormSheet> {
                           style: AppTextStyles.bodySemiBold(context),
                         ),
                         const SizedBox(height: AppSpacing.elementGap),
-                        TextFormField(
-                          key: const Key('subject_memo_field'),
-                          controller: _memoController,
-                          style: AppTextStyles.body(context),
-                          scrollPadding: const EdgeInsets.only(bottom: 120),
-                          minLines: 2,
-                          maxLines: 4,
-                          decoration: const InputDecoration(
-                            hintText: '예: 1단원 함수 ~ 3단원 경우의 수',
+                          TextFormField(
+                            key: const Key('subject_memo_field'),
+                            controller: _memoController,
+                            style: AppTextStyles.body(context),
+                            scrollPadding: const EdgeInsets.only(bottom: 120),
+                            minLines: 2,
+                            maxLines: 4,
+                            decoration: const InputDecoration(
+                              hintText: '예: 1단원 함수 ~ 3단원 경우의 수',
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),

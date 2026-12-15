@@ -2917,10 +2917,15 @@ void main() {
     await _openTimetableActionsSheet(tester);
     await tester.tap(find.byKey(const Key('tt_export_image_button')));
     await tester.pump();
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    });
-    await tester.pumpAndSettle();
+    for (var attempt = 0; attempt < 10; attempt++) {
+      if (find.byKey(const Key('tt_export_preview_dialog')).evaluate().isNotEmpty) {
+        break;
+      }
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      });
+      await tester.pumpAndSettle();
+    }
     expect(find.byKey(const Key('tt_export_preview_dialog')), findsOneWidget);
     await tester.tap(find.text('확인'));
     await tester.pumpAndSettle();
@@ -3728,6 +3733,138 @@ void main() {
     expect(updatedPages.values.first.tasks[0].isDone, isFalse);
 
     // 3종 테마(내츄럴 -> 화이트 -> 블랙) 모두 무오버플로우 확인
+    for (var i = 0; i < 2; i++) {
+      await tester.ensureVisible(
+        find.byKey(const Key('planner_toggle_theme_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('planner_toggle_theme_button')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('데일리 플래너 간편 UX(+ 할 일 새 태그 자동 과목 등록, 1탭 색 변경, 시간 블록 추가·수정·삭제)를 360px 3종 테마에서 검증한다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
+    await tester.pumpAndSettle();
+
+    await _goBottomTab(tester, '플래너');
+    expect(tester.takeException(), isNull);
+
+    // 1) '+ 할 일만 추가'에서 새 과목 태그 '물리' 입력 -> 정식 과목으로 자동 등록
+    await tester.ensureVisible(find.text('+ 할 일만 추가'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('+ 할 일만 추가'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('daily_task_tag_field')),
+      '물리',
+    );
+    await tester.enterText(
+      find.byKey(const Key('daily_task_title_field')),
+      '역학 문제 풀이',
+    );
+    await tester.ensureVisible(find.byKey(const Key('save_daily_task_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_daily_task_button')));
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    final sessions = await PlannerStorage(preferences: prefs).loadSessions();
+    expect(sessions.first.subjects.length, 1);
+    final physicsSubject = sessions.first.subjects.first;
+    expect(physicsSubject.name, '물리');
+    expect(
+      find.byKey(Key('tt_palette_subject_${physicsSubject.id}')),
+      findsOneWidget,
+    );
+
+    // 2) 상단 '색 변경' 1탭 -> quick_color_5(로즈 핑크 #F9A8D4) 즉시 반영
+    await tester.ensureVisible(find.byKey(const Key('tt_quick_color_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_quick_color_button')));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const Key('quick_color_5')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('quick_color_5')));
+    await tester.pumpAndSettle();
+
+    final updatedSessions =
+        await PlannerStorage(preferences: prefs).loadSessions();
+    expect(updatedSessions.first.subjects.first.colorIndex, 5);
+
+    // 3) 상단 '+ 시간' 버튼 -> 1시간(tb_dur_60) 선택 -> 적용 -> 01시간 00분 반영 확인
+    await tester.ensureVisible(
+      find.byKey(const Key('tt_add_time_block_button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_add_time_block_button')));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const Key('tb_dur_60')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tb_dur_60')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('tb_save_button')));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
+      '01시간 00분',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tt_slot_info_text'))).data,
+      '09:00~10:00 · 물리 (1시간)',
+    );
+
+    // 4) 선택 구간 배너 '수정' 탭 -> 1시간 30분(tb_dur_90) 변경
+    await tester.ensureVisible(find.byKey(const Key('tt_slot_info_edit')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_slot_info_edit')));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const Key('tb_dur_90')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tb_dur_90')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('tb_save_button')));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
+      '01시간 30분',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tt_slot_info_text'))).data,
+      '09:00~10:30 · 물리 (1시간 30분)',
+    );
+
+    // 5) 선택 구간 배너 '삭제' 탭 -> 00시간 00분 초기화
+    await tester.ensureVisible(find.byKey(const Key('tt_slot_info_delete')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_slot_info_delete')));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
+      '00시간 00분',
+    );
+    expect(find.byKey(const Key('tt_slot_info_badge')), findsNothing);
+
+    // 6) 3종 테마(내츄럴 -> 화이트 -> 블랙) 무오버플로우 확인
     for (var i = 0; i < 2; i++) {
       await tester.ensureVisible(
         find.byKey(const Key('planner_toggle_theme_button')),

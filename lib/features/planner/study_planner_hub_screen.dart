@@ -19,6 +19,7 @@ import 'widgets/study_log_card.dart';
 import 'widgets/study_log_sheet.dart';
 import 'widgets/study_stats_card.dart';
 import 'widgets/subject_form_sheet.dart';
+import 'widgets/time_block_editor_sheet.dart';
 import 'widgets/weekly_strip_navigator.dart';
 import 'widgets/yearly_rgb_ring_card.dart';
 
@@ -162,14 +163,20 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
     }
   }
 
-  Future<void> _addSubject(BuildContext context) async {
+  Future<StudySubject?> _addSubjectAndReturn(BuildContext context) async {
     HapticFeedback.lightImpact();
     final created = await showSubjectFormSheet(
       context,
       existingSubjects: widget.activeSession.subjects,
+      plannerQuickMode: true,
     );
-    if (created == null) return;
+    if (created == null) return null;
     await widget.onAddSubject(created);
+    return created;
+  }
+
+  Future<void> _addSubject(BuildContext context) async {
+    await _addSubjectAndReturn(context);
   }
 
   Future<void> _editSubject(BuildContext context, StudySubject target) async {
@@ -177,6 +184,7 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
       context,
       initial: target,
       existingSubjects: widget.activeSession.subjects,
+      plannerQuickMode: true,
     );
     if (updated == null) return;
     await widget.onUpdateSubject(updated);
@@ -202,6 +210,28 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
     await widget.onSaveDailyQuote(updatedQuote);
   }
 
+  Future<StudySubject> _ensureSubjectByName(String name) async {
+    final trimmed = name.trim();
+    for (final s in widget.activeSession.subjects) {
+      if (s.name.trim() == trimmed) {
+        return s;
+      }
+    }
+    final existing = widget.activeSession.subjects;
+    final created = StudySubject(
+      id: 'subj_tag_${DateTime.now().microsecondsSinceEpoch}',
+      name: trimmed,
+      credits: 4,
+      targetGrade: 2,
+      colorIndex: AppHighlighterPalette.nextAutoColorIndex(
+        existing.map((s) => s.colorIndex),
+        lastColorIndex: existing.isEmpty ? null : existing.last.colorIndex,
+      ),
+    );
+    await widget.onAddSubject(created);
+    return created;
+  }
+
   Future<void> _addDailyTask(
     BuildContext context, {
     String? initialSubjectId,
@@ -212,12 +242,60 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
       initialSubjectId: initialSubjectId,
     );
     if (createdTasks == null || createdTasks.isEmpty) return;
+
+    var tasksToSave = createdTasks;
+    final first = createdTasks.first;
+    if (first.subjectId.isEmpty && first.subjectTag.trim().isNotEmpty) {
+      final promotedSubject = await _ensureSubjectByName(first.subjectTag);
+      tasksToSave = createdTasks
+          .map(
+            (item) => item.copyWith(
+              subjectId: promotedSubject.id,
+              subjectTag: promotedSubject.name,
+            ),
+          )
+          .toList(growable: false);
+    }
+
     if (widget.onAddDailyTasks != null) {
-      await widget.onAddDailyTasks!(createdTasks);
+      await widget.onAddDailyTasks!(tasksToSave);
       return;
     }
-    for (final task in createdTasks) {
+    for (final task in tasksToSave) {
       await widget.onAddDailyTask(task);
+    }
+  }
+
+  Future<void> _promoteLegacyTag(BuildContext context, String tagLabel) async {
+    final trimmed = tagLabel.trim();
+    if (trimmed.isEmpty) return;
+    final subject = await _ensureSubjectByName(trimmed);
+    for (final task in widget.dailyPage.tasks) {
+      final taskTag =
+          task.subjectTag.trim().isEmpty ? '기타 할 일' : task.subjectTag.trim();
+      if (task.subjectId.isEmpty && taskTag == trimmed) {
+        await widget.onUpdateDailyTask(
+          task.copyWith(subjectId: subject.id, subjectTag: subject.name),
+        );
+      }
+    }
+    if (!context.mounted) return;
+    final picked = await showQuickColorPickerSheet(
+      context,
+      subject: subject,
+      allSubjects: <StudySubject>[
+        ...widget.activeSession.subjects,
+        if (!widget.activeSession.subjects.any((s) => s.id == subject.id))
+          subject,
+      ],
+    );
+    if (!context.mounted || picked == null) return;
+    if (picked == -1) {
+      await _editSubject(context, subject);
+      return;
+    }
+    if (picked != subject.colorIndex) {
+      await widget.onUpdateSubject(subject.copyWith(colorIndex: picked));
     }
   }
 
@@ -517,8 +595,13 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                           onJumpToday: widget.onJumpToday,
                           onEditQuote: () => _editQuote(context),
                           onAddSubject: () => _addSubject(context),
+                          onAddSubjectAndReturn: () =>
+                              _addSubjectAndReturn(context),
                           onEditSubject: (subject) =>
                               _editSubject(context, subject),
+                          onQuickUpdateSubject: widget.onUpdateSubject,
+                          onPromoteLegacyTag: (tag) =>
+                              _promoteLegacyTag(context, tag),
                           onAddTask: (subjectId) => _addDailyTask(
                             context,
                             initialSubjectId: subjectId,

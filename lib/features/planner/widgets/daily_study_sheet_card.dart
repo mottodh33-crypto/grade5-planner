@@ -10,6 +10,7 @@ import '../../../theme/app_colors.dart';
 import '../../../theme/app_text_styles.dart';
 import '../../../theme/app_tokens.dart';
 import '../../../widgets/flat_card.dart';
+import 'time_block_editor_sheet.dart';
 
 enum _TimetableToolMode {
   paint,
@@ -37,7 +38,10 @@ class DailyStudySheetCard extends StatefulWidget {
     required this.onJumpToday,
     required this.onEditQuote,
     required this.onAddSubject,
+    this.onAddSubjectAndReturn,
     required this.onEditSubject,
+    this.onQuickUpdateSubject,
+    this.onPromoteLegacyTag,
     required this.onAddTask,
     required this.onEditTask,
     required this.onToggleTask,
@@ -59,7 +63,10 @@ class DailyStudySheetCard extends StatefulWidget {
   final VoidCallback onJumpToday;
   final VoidCallback onEditQuote;
   final VoidCallback onAddSubject;
+  final Future<StudySubject?> Function()? onAddSubjectAndReturn;
   final ValueChanged<StudySubject> onEditSubject;
+  final Future<void> Function(StudySubject subject)? onQuickUpdateSubject;
+  final ValueChanged<String>? onPromoteLegacyTag;
   final ValueChanged<String?> onAddTask;
   final ValueChanged<DailyTaskItem> onEditTask;
   final ValueChanged<String> onToggleTask;
@@ -181,6 +188,102 @@ class _DailyStudySheetCardState extends State<DailyStudySheetCard> {
     });
   }
 
+  StudySubject? get _activeRealSubject {
+    for (final s in widget.subjects) {
+      if (s.id == _activeSubjectId) return s;
+    }
+    return null;
+  }
+
+  Future<void> _openTimeBlockEditor({
+    TimetableBlockSpan? initialSpan,
+    int? initialStartSlot,
+    String? subjectId,
+  }) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final result = await showTimeBlockEditorSheet(
+      context,
+      subjects: widget.subjects,
+      initialSubjectId: subjectId ?? _activeSubjectId,
+      initialSpan: initialSpan,
+      initialStartSlot: initialStartSlot,
+      onQuickAddSubject: widget.onAddSubjectAndReturn,
+      onChangeSubjectColor: widget.onQuickUpdateSubject,
+    );
+    if (result == null || !mounted) return;
+    await _applyTimeBlockResult(result);
+  }
+
+  Future<void> _applyTimeBlockResult(TimeBlockEditResult result) async {
+    var workingPage = widget.page;
+    final prev = result.previousSpan;
+    if (prev != null) {
+      workingPage = workingPage.paintLinearRange(
+        prev.startSlot,
+        prev.endSlotInclusive,
+        null,
+      );
+    }
+
+    if (result.deleted) {
+      setState(() => _inspectedSpan = null);
+      await widget.onUpdateTimeSlots(workingPage.slotSubjects);
+      return;
+    }
+
+    workingPage = workingPage.paintLinearRange(
+      result.startSlot,
+      result.endSlotInclusive,
+      result.subjectId,
+    );
+    final nextInspect = workingPage.spanAtSlot(result.startSlot);
+    setState(() {
+      _activeSubjectId = result.subjectId;
+      _toolMode = _TimetableToolMode.paint;
+      _inspectedSpan = nextInspect;
+    });
+    await widget.onUpdateTimeSlots(workingPage.slotSubjects);
+  }
+
+  Future<void> _openQuickColorPicker() async {
+    final target = _activeRealSubject;
+    if (target == null) {
+      widget.onAddSubject();
+      return;
+    }
+    HapticFeedback.lightImpact();
+    final picked = await showQuickColorPickerSheet(
+      context,
+      subject: target,
+      allSubjects: widget.subjects,
+    );
+    if (picked == null || !mounted) return;
+    if (picked == -1) {
+      widget.onEditSubject(target);
+      return;
+    }
+    if (picked != target.colorIndex) {
+      if (widget.onQuickUpdateSubject != null) {
+        await widget.onQuickUpdateSubject!(target.copyWith(colorIndex: picked));
+      } else {
+        widget.onEditSubject(target.copyWith(colorIndex: picked));
+      }
+    }
+  }
+
+  Future<void> _deleteInspectedSpan() async {
+    final span = _inspectedSpan;
+    if (span == null) return;
+    HapticFeedback.lightImpact();
+    final nextPage = widget.page.paintLinearRange(
+      span.startSlot,
+      span.endSlotInclusive,
+      null,
+    );
+    setState(() => _inspectedSpan = null);
+    await widget.onUpdateTimeSlots(nextPage.slotSubjects);
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
@@ -222,9 +325,12 @@ class _DailyStudySheetCardState extends State<DailyStudySheetCard> {
             _TimetablePaletteBar(
               subjects: widget.subjects,
               activeSubjectId: _activeSubjectId,
+              activeRealSubject: _activeRealSubject,
               toolMode: _toolMode,
               onSelectSubject: _selectHighlighterSubject,
               onAddSubject: widget.onAddSubject,
+              onQuickAddTimeBlock: () => _openTimeBlockEditor(),
+              onQuickColorChange: _openQuickColorPicker,
               onToggleEraser: _selectEraser,
               onToggleScrollLock: _toggleScrollMode,
             ),
@@ -237,6 +343,8 @@ class _DailyStudySheetCardState extends State<DailyStudySheetCard> {
                   _resolveSubjectName(_inspectedSpan!.subjectId, lookup),
               color: subjectColorMap[_inspectedSpan!.subjectId] ??
                   AppHighlighterPalette.colorAt(0),
+              onEdit: () => _openTimeBlockEditor(initialSpan: _inspectedSpan),
+              onDelete: _deleteInspectedSpan,
               onClose: () => setState(() => _inspectedSpan = null),
             ),
           ] else if (!compact) ...<Widget>[
@@ -257,12 +365,17 @@ class _DailyStudySheetCardState extends State<DailyStudySheetCard> {
             onSelectHighlighterSubject: _selectHighlighterSubject,
             onAddSubject: widget.onAddSubject,
             onEditSubject: widget.onEditSubject,
+            onAddTimeForSubject: (subjectId) =>
+                _openTimeBlockEditor(subjectId: subjectId),
+            onPromoteLegacyTag: widget.onPromoteLegacyTag,
             onAddTask: widget.onAddTask,
             onEditTask: widget.onEditTask,
             onToggleTask: widget.onToggleTask,
             onDeleteTask: widget.onDeleteTask,
             onToggleDawnHours: _toggleDawnHours,
             onInspectSpan: (span) => setState(() => _inspectedSpan = span),
+            onTapEmptySlotInScrollMode: (slot) =>
+                _openTimeBlockEditor(initialStartSlot: slot),
             onCommitSlotSubjects: (nextSlots, nextInspect) async {
               if (mounted) {
                 setState(() => _inspectedSpan = nextInspect);
@@ -634,18 +747,24 @@ class _TimetablePaletteBar extends StatelessWidget {
   const _TimetablePaletteBar({
     required this.subjects,
     required this.activeSubjectId,
+    required this.activeRealSubject,
     required this.toolMode,
     required this.onSelectSubject,
     required this.onAddSubject,
+    required this.onQuickAddTimeBlock,
+    required this.onQuickColorChange,
     required this.onToggleEraser,
     required this.onToggleScrollLock,
   });
 
   final List<StudySubject> subjects;
   final String activeSubjectId;
+  final StudySubject? activeRealSubject;
   final _TimetableToolMode toolMode;
   final ValueChanged<String> onSelectSubject;
   final VoidCallback onAddSubject;
+  final VoidCallback onQuickAddTimeBlock;
+  final VoidCallback onQuickColorChange;
   final VoidCallback onToggleEraser;
   final VoidCallback onToggleScrollLock;
 
@@ -654,168 +773,244 @@ class _TimetablePaletteBar extends StatelessWidget {
     final palette = AppPalette.of(context);
     final isEraser = toolMode == _TimetableToolMode.erase;
     final isScrollMode = toolMode == _TimetableToolMode.scroll;
+    final activeColor = activeRealSubject != null
+        ? AppHighlighterPalette.colorAt(activeRealSubject!.colorIndex)
+        : AppHighlighterPalette.colorAt(0);
 
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: <Widget>[
-                if (subjects.isEmpty) ...<Widget>[
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: <Widget>[
+              if (subjects.isEmpty)
+                _PaletteHighlighterChip(
+                  key: const Key(
+                    'tt_palette_subject_${DailyPlannerPage.defaultSubjectId}',
+                  ),
+                  label: '기본 형광펜',
+                  fillColor: AppHighlighterPalette.colorAt(0),
+                  isSelected: toolMode == _TimetableToolMode.paint &&
+                      activeSubjectId == DailyPlannerPage.defaultSubjectId,
+                  onTap: () =>
+                      onSelectSubject(DailyPlannerPage.defaultSubjectId),
+                )
+              else
+                for (var i = 0; i < subjects.length; i++) ...<Widget>[
+                  if (i > 0) const SizedBox(width: 6),
                   _PaletteHighlighterChip(
-                    key: const Key(
-                      'tt_palette_subject_${DailyPlannerPage.defaultSubjectId}',
+                    key: Key('tt_palette_subject_${subjects[i].id}'),
+                    label: subjects[i].name,
+                    fillColor: AppHighlighterPalette.colorAt(
+                      subjects[i].colorIndex,
                     ),
-                    label: '기본 형광펜',
-                    fillColor: AppHighlighterPalette.colorAt(0),
                     isSelected: toolMode == _TimetableToolMode.paint &&
-                        activeSubjectId == DailyPlannerPage.defaultSubjectId,
-                    onTap: () =>
-                        onSelectSubject(DailyPlannerPage.defaultSubjectId),
+                        activeSubjectId == subjects[i].id,
+                    onTap: () => onSelectSubject(subjects[i].id),
                   ),
-                  const SizedBox(width: 6),
-                  Material(
-                    color: palette.background,
-                    borderRadius: BorderRadius.circular(6),
-                    child: InkWell(
-                      key: const Key('tt_palette_add_subject'),
-                      onTap: onAddSubject,
+                ],
+              const SizedBox(width: 6),
+              Material(
+                color: palette.background,
+                borderRadius: BorderRadius.circular(6),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const Key('tt_palette_add_subject'),
+                  onTap: onAddSubject,
+                  borderRadius: BorderRadius.circular(6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(6),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: palette.border, width: 1),
-                        ),
-                        child: Text(
-                          '+ 과목',
-                          style: AppTextStyles.caption(context).copyWith(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: palette.primary,
-                          ),
-                        ),
+                      border: Border.all(color: palette.border, width: 1),
+                    ),
+                    child: Text(
+                      '+ 과목',
+                      style: AppTextStyles.caption(context).copyWith(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: palette.primary,
                       ),
                     ),
                   ),
-                ] else
-                  for (var i = 0; i < subjects.length; i++) ...<Widget>[
-                    if (i > 0) const SizedBox(width: 6),
-                    _PaletteHighlighterChip(
-                      key: Key('tt_palette_subject_${subjects[i].id}'),
-                      label: subjects[i].name,
-                      fillColor: AppHighlighterPalette.colorAt(
-                        subjects[i].colorIndex,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: _QuickToolButton(
+                buttonKey: const Key('tt_add_time_block_button'),
+                tooltip: '과목·시간을 선택해 10분 칸 한 번에 입력',
+                icon: Icons.schedule_rounded,
+                label: '+ 시간',
+                active: false,
+                onTap: onQuickAddTimeBlock,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Tooltip(
+                message: activeRealSubject == null
+                    ? '과목을 먼저 추가해 주세요'
+                    : '${activeRealSubject!.name} 형광펜 색 1탭 변경',
+                child: Material(
+                  color: palette.surface,
+                  borderRadius: BorderRadius.circular(8),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: const Key('tt_quick_color_button'),
+                    onTap: onQuickColorChange,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      height: 30,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: palette.border, width: 1),
                       ),
-                      isSelected: toolMode == _TimetableToolMode.paint &&
-                          activeSubjectId == subjects[i].id,
-                      onTap: () => onSelectSubject(subjects[i].id),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: <Widget>[
+                          Container(
+                            width: 11,
+                            height: 11,
+                            decoration: BoxDecoration(
+                              color: activeColor,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: AppHighlighterPalette.inkColor
+                                    .withValues(alpha: 0.35),
+                                width: 0.9,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              '색 변경',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.caption(context).copyWith(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: palette.textBody,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: _QuickToolButton(
+                buttonKey: const Key('tt_tool_eraser'),
+                tooltip: '지우개 (드래그로 연속 삭제)',
+                icon: Icons.auto_fix_off_outlined,
+                label: '지우개',
+                active: isEraser,
+                onTap: onToggleEraser,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: _QuickToolButton(
+                buttonKey: const Key('tt_tool_scroll_lock'),
+                tooltip: isScrollMode
+                    ? '스크롤 모드 (탭하면 빈 칸 시간 추가 · 칠한 칸 수정)'
+                    : '세로 스크롤 모드로 전환',
+                icon: isScrollMode
+                    ? Icons.swap_vert_rounded
+                    : Icons.pan_tool_alt_outlined,
+                label: isScrollMode ? '스크롤 중' : '스크롤',
+                active: isScrollMode,
+                onTap: onToggleScrollLock,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _QuickToolButton extends StatelessWidget {
+  const _QuickToolButton({
+    this.buttonKey,
+    required this.tooltip,
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final Key? buttonKey;
+  final String tooltip;
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: active ? palette.primary : palette.surface,
+        borderRadius: BorderRadius.circular(8),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: buttonKey,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            height: 30,
+            padding: const EdgeInsets.symmetric(horizontal: 5),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: active ? palette.primary : palette.border,
+                width: 1,
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                Icon(
+                  icon,
+                  size: 13.5,
+                  color: active ? palette.onPrimary : palette.textBody,
+                ),
+                const SizedBox(width: 3),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.caption(context).copyWith(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: active ? palette.onPrimary : palette.textBody,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
         ),
-        const SizedBox(width: 6),
-        Tooltip(
-          message: '지우개 (드래그로 연속 삭제)',
-          child: Material(
-            color: isEraser ? palette.primary : palette.surface,
-            borderRadius: BorderRadius.circular(8),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              key: const Key('tt_tool_eraser'),
-              onTap: onToggleEraser,
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                height: 30,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: isEraser ? palette.primary : palette.border,
-                    width: 1,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Icon(
-                      Icons.auto_fix_off_outlined,
-                      size: 14,
-                      color: isEraser ? palette.onPrimary : palette.textBody,
-                    ),
-                    const SizedBox(width: 3),
-                    Text(
-                      '지우개',
-                      style: AppTextStyles.caption(context).copyWith(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color:
-                            isEraser ? palette.onPrimary : palette.textBody,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 4),
-        Tooltip(
-          message: isScrollMode
-              ? '칠하기 잠금 해제됨 (세로 스크롤 모드)'
-              : '칠하기 잠금 해제(스크롤 모드)로 전환',
-          child: Material(
-            color: isScrollMode ? palette.primary : palette.surface,
-            borderRadius: BorderRadius.circular(8),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              key: const Key('tt_tool_scroll_lock'),
-              onTap: onToggleScrollLock,
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                height: 30,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: isScrollMode ? palette.primary : palette.border,
-                    width: 1,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Icon(
-                      isScrollMode
-                          ? Icons.lock_open_rounded
-                          : Icons.lock_outline_rounded,
-                      size: 14,
-                      color:
-                          isScrollMode ? palette.onPrimary : palette.textBody,
-                    ),
-                    const SizedBox(width: 3),
-                    Text(
-                      isScrollMode ? '스크롤 중' : '스크롤',
-                      style: AppTextStyles.caption(context).copyWith(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color:
-                            isScrollMode ? palette.onPrimary : palette.textBody,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
@@ -889,12 +1084,16 @@ class _SlotSpanInfoBadge extends StatelessWidget {
     required this.span,
     required this.subjectName,
     required this.color,
+    required this.onEdit,
+    required this.onDelete,
     required this.onClose,
   });
 
   final TimetableBlockSpan span;
   final String subjectName;
   final Color color;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
   final VoidCallback onClose;
 
   @override
@@ -910,30 +1109,83 @@ class _SlotSpanInfoBadge extends StatelessWidget {
       ),
       child: Row(
         children: <Widget>[
-          Container(
-            width: 11,
-            height: 11,
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(3),
-              border: Border.all(
-                color: AppHighlighterPalette.inkColor.withValues(alpha: 0.3),
-                width: 0.8,
+          Expanded(
+            child: InkWell(
+              onTap: onEdit,
+              borderRadius: BorderRadius.circular(6),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: <Widget>[
+                    Container(
+                      width: 11,
+                      height: 11,
+                      decoration: BoxDecoration(
+                        color: color,
+                        borderRadius: BorderRadius.circular(3),
+                        border: Border.all(
+                          color: AppHighlighterPalette.inkColor
+                              .withValues(alpha: 0.3),
+                          width: 0.8,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        span.formatBadgeLabel(subjectName),
+                        key: const Key('tt_slot_info_text'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.tabular(
+                          AppTextStyles.caption(context).copyWith(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-          const SizedBox(width: 7),
-          Expanded(
-            child: Text(
-              span.formatBadgeLabel(subjectName),
-              key: const Key('tt_slot_info_text'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.tabular(
-                AppTextStyles.caption(context).copyWith(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: palette.textPrimary,
+          const SizedBox(width: 4),
+          Material(
+            color: palette.primaryTint,
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: const Key('tt_slot_info_edit'),
+              onTap: onEdit,
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                child: Text(
+                  '수정',
+                  style: AppTextStyles.caption(context).copyWith(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: palette.primary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Tooltip(
+            message: '이 구간 삭제',
+            child: InkWell(
+              key: const Key('tt_slot_info_delete'),
+              onTap: onDelete,
+              borderRadius: BorderRadius.circular(6),
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: Icon(
+                  Icons.delete_outline,
+                  size: 16,
+                  color: palette.textSecondary,
                 ),
               ),
             ),
@@ -968,11 +1220,11 @@ class _ToolModeHintLine extends StatelessWidget {
     final String message;
     switch (toolMode) {
       case _TimetableToolMode.paint:
-        message = '형광펜 모드 · 오른쪽 칸을 오른쪽·아래로 드래그해 연속 칠하기 (세로 스크롤 잠김)';
+        message = '드래그 칠하기 또는 "+ 시간" 버튼으로 바로 입력 · 칠한 칸 탭 시 수정/삭제';
       case _TimetableToolMode.erase:
-        message = '지우개 모드 · 오른쪽 칸을 드래그해 연속 지우기 (세로 스크롤 잠김)';
+        message = '지우개 모드 · 오른쪽 칸을 드래그해 연속 지우기';
       case _TimetableToolMode.scroll:
-        message = '스크롤 모드 · 자유롭게 화면 이동 · 칠해진 칸을 탭하면 공부 구간 확인';
+        message = '스크롤 모드 · 자유롭게 이동 · 빈 칸 탭으로 시간 입력 / 칠한 칸 탭으로 수정';
     }
     return Text(
       message,
@@ -1000,12 +1252,15 @@ class _PaperPlannerSpread extends StatelessWidget {
     required this.onSelectHighlighterSubject,
     required this.onAddSubject,
     required this.onEditSubject,
+    required this.onAddTimeForSubject,
+    this.onPromoteLegacyTag,
     required this.onAddTask,
     required this.onEditTask,
     required this.onToggleTask,
     required this.onDeleteTask,
     required this.onToggleDawnHours,
     required this.onInspectSpan,
+    required this.onTapEmptySlotInScrollMode,
     required this.onCommitSlotSubjects,
   });
 
@@ -1022,12 +1277,15 @@ class _PaperPlannerSpread extends StatelessWidget {
   final ValueChanged<String> onSelectHighlighterSubject;
   final VoidCallback onAddSubject;
   final ValueChanged<StudySubject> onEditSubject;
+  final ValueChanged<String> onAddTimeForSubject;
+  final ValueChanged<String>? onPromoteLegacyTag;
   final ValueChanged<String?> onAddTask;
   final ValueChanged<DailyTaskItem> onEditTask;
   final ValueChanged<String> onToggleTask;
   final ValueChanged<String> onDeleteTask;
   final VoidCallback onToggleDawnHours;
   final ValueChanged<TimetableBlockSpan?> onInspectSpan;
+  final ValueChanged<int> onTapEmptySlotInScrollMode;
   final Future<void> Function(
     Map<int, String> nextSlots,
     TimetableBlockSpan? nextInspect,
@@ -1061,6 +1319,8 @@ class _PaperPlannerSpread extends StatelessWidget {
                 onSelectSubject: onSelectHighlighterSubject,
                 onAddSubject: onAddSubject,
                 onEditSubject: onEditSubject,
+                onAddTimeForSubject: onAddTimeForSubject,
+                onPromoteLegacyTag: onPromoteLegacyTag,
                 onAddTask: onAddTask,
                 onEditTask: onEditTask,
                 onToggleTask: onToggleTask,
@@ -1085,6 +1345,7 @@ class _PaperPlannerSpread extends StatelessWidget {
                 inspectedSpan: inspectedSpan,
                 onToggleDawnHours: onToggleDawnHours,
                 onInspectSpan: onInspectSpan,
+                onTapEmptySlotInScrollMode: onTapEmptySlotInScrollMode,
                 onCommitSlotSubjects: onCommitSlotSubjects,
               ),
             ),
@@ -1106,6 +1367,8 @@ class _SubjectTodoColumn extends StatelessWidget {
     required this.onSelectSubject,
     required this.onAddSubject,
     required this.onEditSubject,
+    required this.onAddTimeForSubject,
+    this.onPromoteLegacyTag,
     required this.onAddTask,
     required this.onEditTask,
     required this.onToggleTask,
@@ -1121,6 +1384,8 @@ class _SubjectTodoColumn extends StatelessWidget {
   final ValueChanged<String> onSelectSubject;
   final VoidCallback onAddSubject;
   final ValueChanged<StudySubject> onEditSubject;
+  final ValueChanged<String> onAddTimeForSubject;
+  final ValueChanged<String>? onPromoteLegacyTag;
   final ValueChanged<String?> onAddTask;
   final ValueChanged<DailyTaskItem> onEditTask;
   final ValueChanged<String> onToggleTask;
@@ -1341,6 +1606,7 @@ class _SubjectTodoColumn extends StatelessWidget {
                 isCompactView: isCompactView,
                 onSelectHighlighter: () => onSelectSubject(subject.id),
                 onEditSubject: () => onEditSubject(subject),
+                onAddTime: () => onAddTimeForSubject(subject.id),
                 onAddTask: () => onAddTask(subject.id),
                 onEditTask: onEditTask,
                 onToggleTask: onToggleTask,
@@ -1351,6 +1617,9 @@ class _SubjectTodoColumn extends StatelessWidget {
                 tagLabel: entry.key,
                 tasks: entry.value,
                 isCompactView: isCompactView,
+                onPromoteTag: onPromoteLegacyTag == null
+                    ? null
+                    : () => onPromoteLegacyTag!(entry.key),
                 onEditTask: onEditTask,
                 onToggleTask: onToggleTask,
                 onDeleteTask: onDeleteTask,
@@ -1370,6 +1639,7 @@ class _SubjectTodoGroup extends StatelessWidget {
     required this.isCompactView,
     required this.onSelectHighlighter,
     required this.onEditSubject,
+    required this.onAddTime,
     required this.onAddTask,
     required this.onEditTask,
     required this.onToggleTask,
@@ -1382,6 +1652,7 @@ class _SubjectTodoGroup extends StatelessWidget {
   final bool isCompactView;
   final VoidCallback onSelectHighlighter;
   final VoidCallback onEditSubject;
+  final VoidCallback onAddTime;
   final VoidCallback onAddTask;
   final ValueChanged<DailyTaskItem> onEditTask;
   final ValueChanged<String> onToggleTask;
@@ -1468,7 +1739,7 @@ class _SubjectTodoGroup extends StatelessWidget {
                 ),
               ),
               if (!isCompactView) ...<Widget>[
-                const SizedBox(width: 4),
+                const SizedBox(width: 2),
                 Tooltip(
                   message: '과목·형광펜 색상 변경',
                   child: InkWell(
@@ -1479,9 +1750,28 @@ class _SubjectTodoGroup extends StatelessWidget {
                     },
                     borderRadius: BorderRadius.circular(6),
                     child: Padding(
-                      padding: const EdgeInsets.all(4),
+                      padding: const EdgeInsets.all(3.5),
                       child: Icon(
                         Icons.palette_outlined,
+                        size: 14,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+                Tooltip(
+                  message: '공부 시간 추가',
+                  child: InkWell(
+                    key: Key('planner_add_time_for_${subject.id}'),
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      onAddTime();
+                    },
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.all(3.5),
+                      child: Icon(
+                        Icons.schedule_outlined,
                         size: 14,
                         color: palette.textSecondary,
                       ),
@@ -1498,7 +1788,7 @@ class _SubjectTodoGroup extends StatelessWidget {
                     },
                     borderRadius: BorderRadius.circular(6),
                     child: Padding(
-                      padding: const EdgeInsets.all(4),
+                      padding: const EdgeInsets.all(3.5),
                       child: Icon(
                         Icons.add,
                         size: 15,
@@ -1652,6 +1942,7 @@ class _LegacyTagTodoGroup extends StatelessWidget {
     required this.tagLabel,
     required this.tasks,
     required this.isCompactView,
+    this.onPromoteTag,
     required this.onEditTask,
     required this.onToggleTask,
     required this.onDeleteTask,
@@ -1660,6 +1951,7 @@ class _LegacyTagTodoGroup extends StatelessWidget {
   final String tagLabel;
   final List<DailyTaskItem> tasks;
   final bool isCompactView;
+  final VoidCallback? onPromoteTag;
   final ValueChanged<DailyTaskItem> onEditTask;
   final ValueChanged<String> onToggleTask;
   final ValueChanged<String> onDeleteTask;
@@ -1671,6 +1963,7 @@ class _LegacyTagTodoGroup extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
+        color: palette.surface,
         border: Border(
           bottom: BorderSide(
             color: palette.border.withValues(alpha: 0.7),
@@ -1687,25 +1980,58 @@ class _LegacyTagTodoGroup extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: isCompactView ? 7 : 10,
-              vertical: isCompactView ? 2 : 4,
-            ),
-            decoration: BoxDecoration(
-              color: tagColor,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              tagLabel,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.bodySemiBold(context).copyWith(
-                fontSize: isCompactView ? 11 : 13,
-                fontWeight: FontWeight.w600,
-                color: AppHighlighterPalette.inkColor,
+          Row(
+            children: <Widget>[
+              Flexible(
+                child: Material(
+                  color: tagColor,
+                  borderRadius: BorderRadius.circular(6),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: onPromoteTag,
+                    borderRadius: BorderRadius.circular(6),
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isCompactView ? 7 : 10,
+                        vertical: isCompactView ? 2 : 4,
+                      ),
+                      child: Text(
+                        tagLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.bodySemiBold(context).copyWith(
+                          fontSize: isCompactView ? 11 : 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppHighlighterPalette.inkColor,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
+              if (!isCompactView && onPromoteTag != null) ...<Widget>[
+                const SizedBox(width: 4),
+                InkWell(
+                  key: Key('planner_promote_tag_$tagLabel'),
+                  onTap: onPromoteTag,
+                  borderRadius: BorderRadius.circular(6),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 3,
+                    ),
+                    child: Text(
+                      '색 설정',
+                      style: AppTextStyles.caption(context).copyWith(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: palette.primary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
           for (final task in tasks)
             _DailyTaskLine(
@@ -1871,6 +2197,7 @@ class _TenMinuteTimetableColumn extends StatefulWidget {
     required this.inspectedSpan,
     required this.onToggleDawnHours,
     required this.onInspectSpan,
+    required this.onTapEmptySlotInScrollMode,
     required this.onCommitSlotSubjects,
   });
 
@@ -1884,6 +2211,7 @@ class _TenMinuteTimetableColumn extends StatefulWidget {
   final TimetableBlockSpan? inspectedSpan;
   final VoidCallback onToggleDawnHours;
   final ValueChanged<TimetableBlockSpan?> onInspectSpan;
+  final ValueChanged<int> onTapEmptySlotInScrollMode;
   final Future<void> Function(
     Map<int, String> nextSlots,
     TimetableBlockSpan? nextInspect,
@@ -2037,7 +2365,9 @@ class _TenMinuteTimetableColumnState extends State<_TenMinuteTimetableColumn> {
       HapticFeedback.selectionClick();
       widget.onInspectSpan(widget.page.spanAtSlot(slot));
     } else {
+      HapticFeedback.lightImpact();
       widget.onInspectSpan(null);
+      widget.onTapEmptySlotInScrollMode(slot);
     }
   }
 
