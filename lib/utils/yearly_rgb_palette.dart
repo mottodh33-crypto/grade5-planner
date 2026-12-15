@@ -151,11 +151,13 @@ int daysInMonth(int year, int month) => DateTime(year, month + 1, 0).day;
 /// 월별 공부 일수 집계 모델.
 class MonthlyStudyCount {
   const MonthlyStudyCount({
+    this.year = 0,
     required this.month,
     required this.recordedDays,
     required this.totalDays,
   });
 
+  final int year;
   final int month;
   final int recordedDays;
   final int totalDays;
@@ -247,4 +249,247 @@ int computeYearlyFocusSeconds({
     }
   });
   return total;
+}
+
+/// 사용자 지정 시작일(YYYY.MM.DD)부터 1년간(365 또는 366일) 이어지는 공부 컬러 여정 구간.
+class StudyJourneyRange {
+  const StudyJourneyRange({
+    required this.startDate,
+    required this.endDateInclusive,
+    required this.totalDays,
+    this.cycleIndex = 0,
+  });
+
+  final DateTime startDate;
+  final DateTime endDateInclusive;
+  final int totalDays;
+  final int cycleIndex;
+
+  /// 시작·종료 연도가 같으면 '2026', 해를 넘기면 '2026 / 2027'을 반환한다.
+  String get yearSpanTitle {
+    if (startDate.year == endDateInclusive.year) {
+      return '${startDate.year}';
+    }
+    return '${startDate.year} / ${endDateInclusive.year}';
+  }
+
+  static String _fmtDate(DateTime date) {
+    final m = date.month.toString().padLeft(2, '0');
+    final d = date.day.toString().padLeft(2, '0');
+    return '${date.year}.$m.$d';
+  }
+
+  String get periodLabel =>
+      '${_fmtDate(startDate)} ~ ${_fmtDate(endDateInclusive)}';
+
+  DateTime get _startUtc =>
+      DateTime.utc(startDate.year, startDate.month, startDate.day);
+
+  int? dayIndexForDate(DateTime date) {
+    final targetUtc = DateTime.utc(date.year, date.month, date.day);
+    final diff = targetUtc.difference(_startUtc).inDays + 1;
+    if (diff < 1 || diff > totalDays) return null;
+    return diff;
+  }
+
+  DateTime dateForDayIndex(int day1Based) {
+    final clamped = day1Based.clamp(1, totalDays);
+    final utc = _startUtc.add(Duration(days: clamped - 1));
+    return DateTime(utc.year, utc.month, utc.day);
+  }
+
+  bool containsDate(DateTime date) => dayIndexForDate(date) != null;
+}
+
+DateTime _anniversaryDate(DateTime anchor, int yearOffset) {
+  final targetYear = anchor.year + yearOffset;
+  final maxDay = daysInMonth(targetYear, anchor.month);
+  final clampedDay = anchor.day.clamp(1, maxDay);
+  return DateTime(targetYear, anchor.month, clampedDay);
+}
+
+/// 기준 시작일과 회차(cycleIndex)에 해당하는 365/366일 여정 구간을 계산한다.
+StudyJourneyRange studyJourneyRangeFor(
+  DateTime anchorStartDate, {
+  int cycleIndex = 0,
+}) {
+  final normalized = DateTime(
+    anchorStartDate.year,
+    anchorStartDate.month,
+    anchorStartDate.day,
+  );
+  final start = _anniversaryDate(normalized, cycleIndex);
+  final nextStart = _anniversaryDate(normalized, cycleIndex + 1);
+  final startUtc = DateTime.utc(start.year, start.month, start.day);
+  final nextUtc = DateTime.utc(nextStart.year, nextStart.month, nextStart.day);
+  final endUtc = nextUtc.subtract(const Duration(days: 1));
+  final totalDays = nextUtc.difference(startUtc).inDays;
+
+  return StudyJourneyRange(
+    startDate: start,
+    endDateInclusive: DateTime(endUtc.year, endUtc.month, endUtc.day),
+    totalDays: totalDays < 1 ? 365 : totalDays,
+    cycleIndex: cycleIndex,
+  );
+}
+
+/// 대상 날짜를 포함하는 여정 회차(cycleIndex)를 반환한다.
+int journeyCycleIndexForDate(DateTime anchorStartDate, DateTime targetDate) {
+  final targetUtc = DateTime.utc(
+    targetDate.year,
+    targetDate.month,
+    targetDate.day,
+  );
+  var cycle = targetDate.year - anchorStartDate.year;
+  for (var guard = 0; guard < 120; guard++) {
+    final range = studyJourneyRangeFor(anchorStartDate, cycleIndex: cycle);
+    final startUtc = DateTime.utc(
+      range.startDate.year,
+      range.startDate.month,
+      range.startDate.day,
+    );
+    final endUtc = DateTime.utc(
+      range.endDateInclusive.year,
+      range.endDateInclusive.month,
+      range.endDateInclusive.day,
+    );
+    if (targetUtc.isBefore(startUtc)) {
+      cycle -= 1;
+    } else if (targetUtc.isAfter(endUtc)) {
+      cycle += 1;
+    } else {
+      return cycle;
+    }
+  }
+  return cycle;
+}
+
+/// 사용자 직접 설정 시작일이 없으면 최초 공부 기록일(없으면 fallbackDate)을 시작일로 결정한다.
+DateTime resolveJourneyStartDate({
+  DateTime? customStartDate,
+  required DateTime fallbackDate,
+  required Map<String, DailyPlannerPage> dailyPages,
+  required Map<String, int> dailyFocusSeconds,
+  required List<StudyLogEntry> studyLogs,
+}) {
+  if (customStartDate != null) {
+    return DateTime(
+      customStartDate.year,
+      customStartDate.month,
+      customStartDate.day,
+    );
+  }
+
+  DateTime? earliest;
+  void consider(DateTime? candidate) {
+    if (candidate == null) return;
+    final norm = DateTime(candidate.year, candidate.month, candidate.day);
+    if (earliest == null || norm.isBefore(earliest!)) {
+      earliest = norm;
+    }
+  }
+
+  dailyPages.forEach((key, page) {
+    if (!page.isEmpty) {
+      consider(_parseDateKey(key));
+    }
+  });
+  dailyFocusSeconds.forEach((key, seconds) {
+    if (seconds > 0) {
+      consider(_parseDateKey(key));
+    }
+  });
+  for (final entry in studyLogs) {
+    consider(entry.recordedAt);
+  }
+
+  return earliest ??
+      DateTime(fallbackDate.year, fallbackDate.month, fallbackDate.day);
+}
+
+/// 롤링 여정 구간 내의 기록된 날을 1-based 일차(1~totalDays) 집합으로 수집한다.
+Set<int> collectRecordedDaysForRange({
+  required StudyJourneyRange range,
+  required Map<String, DailyPlannerPage> dailyPages,
+  required Map<String, int> dailyFocusSeconds,
+  required List<StudyLogEntry> studyLogs,
+}) {
+  final days = <int>{};
+
+  void addIfInRange(DateTime? date) {
+    if (date == null) return;
+    final idx = range.dayIndexForDate(date);
+    if (idx != null) {
+      days.add(idx);
+    }
+  }
+
+  dailyPages.forEach((key, page) {
+    if (!page.isEmpty) {
+      addIfInRange(_parseDateKey(key));
+    }
+  });
+
+  dailyFocusSeconds.forEach((key, seconds) {
+    if (seconds > 0) {
+      addIfInRange(_parseDateKey(key));
+    }
+  });
+
+  for (final entry in studyLogs) {
+    addIfInRange(entry.recordedAt);
+  }
+
+  return Set<int>.unmodifiable(days);
+}
+
+/// 롤링 여정 구간 내 순공 시간 합계(초)를 반환한다.
+int computeJourneyFocusSeconds({
+  required StudyJourneyRange range,
+  required Map<String, int> dailyFocusSeconds,
+}) {
+  var total = 0;
+  dailyFocusSeconds.forEach((key, seconds) {
+    if (seconds <= 0) return;
+    final parsed = _parseDateKey(key);
+    if (parsed != null && range.containsDate(parsed)) {
+      total += seconds;
+    }
+  });
+  return total;
+}
+
+/// 여정 시작월부터 시계방향 12개월 순서로 월별 공부 일수를 집계한다.
+List<MonthlyStudyCount> computeMonthlyStudyCountsForRange({
+  required StudyJourneyRange range,
+  required Set<int> recordedDays,
+}) {
+  final totalByMonth = List<int>.filled(12, 0);
+  final recordedByMonth = List<int>.filled(12, 0);
+
+  for (var day = 1; day <= range.totalDays; day++) {
+    final d = range.dateForDayIndex(day);
+    final idx = d.month - 1;
+    totalByMonth[idx] += 1;
+    if (recordedDays.contains(day)) {
+      recordedByMonth[idx] += 1;
+    }
+  }
+
+  final startMonth = range.startDate.month;
+  return List<MonthlyStudyCount>.generate(
+    12,
+    (offset) {
+      final month = ((startMonth - 1 + offset) % 12) + 1;
+      final yearForMonth =
+          month >= startMonth ? range.startDate.year : range.endDateInclusive.year;
+      return MonthlyStudyCount(
+        year: yearForMonth,
+        month: month,
+        recordedDays: recordedByMonth[month - 1],
+        totalDays: totalByMonth[month - 1],
+      );
+    },
+    growable: false,
+  );
 }

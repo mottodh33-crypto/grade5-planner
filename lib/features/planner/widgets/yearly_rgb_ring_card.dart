@@ -12,41 +12,7 @@ import '../../../theme/app_tokens.dart';
 import '../../../utils/yearly_rgb_palette.dart';
 import '../../../widgets/flat_card.dart';
 
-Color _editorialInk(AppPalette palette) {
-  if (palette.isDark) {
-    return palette.textSecondary.withValues(alpha: 0.72);
-  }
-  return const Color(0xFF1F1814).withValues(
-    alpha: palette.isNatural ? 0.78 : 0.35,
-  );
-}
-
-Color _pastelMixColorFor(AppPalette palette) {
-  if (palette.isDark) {
-    return const Color(0xFFFFFFFF);
-  }
-  if (palette.isNatural) {
-    return const Color(0xFFFAF1E6);
-  }
-  return const Color(0xFFFFFFFF);
-}
-
-double _pastelMixAmountFor(AppPalette palette) {
-  if (palette.isDark) return 0.14;
-  if (palette.isNatural) return 0.34;
-  return 0.28;
-}
-
-Color _harmonizeDayColor(Color raw, AppPalette palette) {
-  return Color.lerp(
-        raw,
-        _pastelMixColorFor(palette),
-        _pastelMixAmountFor(palette),
-      ) ??
-      raw;
-}
-
-/// 365(또는 366)일 전체를 중복 없는 360° RGB 스펙트럼 비즈/세그먼트로 그리는 원형 차트 페인터.
+/// 365(또는 366)일 여정을 중복 없는 360° RGB 스펙트럼 호로 그리는 오리지널 원형 차트 페인터.
 class YearlyRgbWheelPainter extends CustomPainter {
   const YearlyRgbWheelPainter({
     required this.totalDays,
@@ -54,14 +20,10 @@ class YearlyRgbWheelPainter extends CustomPainter {
     required this.trackColor,
     required this.tickColor,
     required this.selectedDotColor,
-    this.inkBorderColor,
-    this.pastelMixColor,
-    this.pastelMixAmount = 0.0,
-    this.year,
-    this.inspectedDayOfYear,
-    this.ringWidth = 11.5,
-    this.showQuarterTicks = true,
-    this.showMonthLabels = false,
+    this.range,
+    this.inspectedDayOfRange,
+    this.ringWidth = 16,
+    this.showMonthLabels = true,
   });
 
   final int totalDays;
@@ -69,28 +31,16 @@ class YearlyRgbWheelPainter extends CustomPainter {
   final Color trackColor;
   final Color tickColor;
   final Color selectedDotColor;
-  final Color? inkBorderColor;
-  final Color? pastelMixColor;
-  final double pastelMixAmount;
-  final int? year;
-  final int? inspectedDayOfYear;
+  final StudyJourneyRange? range;
+  final int? inspectedDayOfRange;
   final double ringWidth;
-  final bool showQuarterTicks;
   final bool showMonthLabels;
-
-  Color _resolveDayColor(int day, int safeTotal) {
-    final raw = uniqueRgbColorForDayOfYear(day, totalDays: safeTotal);
-    if (pastelMixColor == null || pastelMixAmount <= 0) {
-      return raw;
-    }
-    return Color.lerp(raw, pastelMixColor, pastelMixAmount) ?? raw;
-  }
 
   @override
   void paint(Canvas canvas, Size size) {
     final safeTotal = totalDays < 1 ? 365 : totalDays;
     final center = Offset(size.width / 2, size.height / 2);
-    final outerMargin = inspectedDayOfYear != null ? 6.0 : 2.5;
+    final outerMargin = showMonthLabels ? 22.0 : 4.0;
     final radius = math.max(
       1.0,
       math.min(size.width, size.height) / 2 - ringWidth / 2 - outerMargin,
@@ -100,85 +50,79 @@ class YearlyRgbWheelPainter extends CustomPainter {
     final unitSweep = (2 * math.pi) / safeTotal;
     final rect = Rect.fromCircle(center: center, radius: radius);
 
-    if (showMonthLabels) {
-      final resolvedInk = inkBorderColor ?? tickColor.withValues(alpha: 0.6);
+    // 1) 부드러운 기본 트랙 링
+    final trackPaint = Paint()
+      ..color = trackColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = ringWidth
+      ..strokeCap = StrokeCap.butt;
+    canvas.drawCircle(center, radius, trackPaint);
 
-      // 1) 전체 미기록 트랙 원형 링
-      final trackPaint = Paint()
-        ..color = trackColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = ringWidth
-        ..strokeCap = StrokeCap.butt;
-      canvas.drawCircle(center, radius, trackPaint);
+    // 2) 기록된 날마다 고유 RGB 색상 아크 채움 (이중 검은 테두리 없음)
+    final drawSweep = safeTotal <= 1 ? 2 * math.pi : unitSweep + 0.0025;
+    final arcPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = ringWidth
+      ..strokeCap = StrokeCap.butt;
 
-      // 2) 기록된 날짜 고유 파스텔 RGB 세그먼트
-      final drawSweep = safeTotal <= 1 ? 2 * math.pi : unitSweep + 0.002;
-      final arcPaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = ringWidth
-        ..strokeCap = StrokeCap.butt;
-      for (final day in recordedDays) {
-        if (day < 1 || day > safeTotal) continue;
-        final startAngle = -math.pi / 2 + ((day - 1) * unitSweep);
-        arcPaint.color = _resolveDayColor(day, safeTotal);
-        canvas.drawArc(rect, startAngle, drawSweep, false, arcPaint);
+    for (final day in recordedDays) {
+      if (day < 1 || day > safeTotal) continue;
+      final startAngle = -math.pi / 2 + ((day - 1) * unitSweep);
+      arcPaint.color = uniqueRgbColorForDayOfYear(day, totalDays: safeTotal);
+      canvas.drawArc(rect, startAngle, drawSweep, false, arcPaint);
+    }
+
+    // 3) 여정 시작일 기준 12개월 경계 눈금 & 링 바깥쪽 월 숫자 표시
+    final activeRange = range;
+    if (showMonthLabels && activeRange != null) {
+      final tickPaint = Paint()
+        ..color = tickColor.withValues(alpha: 0.42)
+        ..strokeWidth = 1.0;
+      final labelR = outerR + 13.0;
+
+      final buckets = <(int month, int startIdx0, int endIdx0)>[];
+      var currentMonth = activeRange.dateForDayIndex(1).month;
+      var bucketStart = 0;
+      for (var i = 0; i < safeTotal; i++) {
+        final month = activeRange.dateForDayIndex(i + 1).month;
+        if (month != currentMonth) {
+          buckets.add((currentMonth, bucketStart, i));
+          currentMonth = month;
+          bucketStart = i;
+        }
+      }
+      if (bucketStart < safeTotal) {
+        buckets.add((currentMonth, bucketStart, safeTotal));
       }
 
-      // 3) 날짜별 미세 비즈 구분선 + 내·외곽 1px 잉크 원 테두리
-      final beadDividerPaint = Paint()
-        ..color = resolvedInk.withValues(alpha: 0.42)
-        ..strokeWidth = 0.55;
-      for (var day = 0; day < safeTotal; day++) {
-        final angle = -math.pi / 2 + (day * unitSweep);
+      // 동일 월이 여정 시작·끝에 나뉘면(예: 12월 16일~31일 & 다음해 12월 1일~15일)
+      // 경계 눈금은 모두 그리되, 숫자는 앞쪽(시계방향) 시작 구간 등 큰 쪽에만 1번 표시해 겹침 방지
+      final drawnMonths = <int>{};
+      for (var bIdx = 0; bIdx < buckets.length; bIdx++) {
+        final bucket = buckets[bIdx];
+        final tickAngle = -math.pi / 2 + (bucket.$2 * unitSweep);
         final p1 = Offset(
-          center.dx + math.cos(angle) * innerR,
-          center.dy + math.sin(angle) * innerR,
+          center.dx + math.cos(tickAngle) * innerR,
+          center.dy + math.sin(tickAngle) * innerR,
         );
         final p2 = Offset(
-          center.dx + math.cos(angle) * outerR,
-          center.dy + math.sin(angle) * outerR,
+          center.dx + math.cos(tickAngle) * (outerR + 3.0),
+          center.dy + math.sin(tickAngle) * (outerR + 3.0),
         );
-        canvas.drawLine(p1, p2, beadDividerPaint);
-      }
+        canvas.drawLine(p1, p2, tickPaint);
 
-      final borderCirclePaint = Paint()
-        ..color = resolvedInk.withValues(alpha: 0.85)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.95;
-      canvas.drawCircle(center, innerR, borderCirclePaint);
-      canvas.drawCircle(center, outerR, borderCirclePaint);
+        if (bIdx == buckets.length - 1 && drawnMonths.contains(bucket.$1)) {
+          continue;
+        }
+        drawnMonths.add(bucket.$1);
 
-      // 4) 1월~12월 안쪽 월 레이블 & 얇은 월 구분 눈금
-      final targetYear = year ?? DateTime.now().year;
-      final monthTickPaint = Paint()
-        ..color = resolvedInk.withValues(alpha: 0.7)
-        ..strokeWidth = 0.9;
-      final labelR = math.max(10.0, innerR - 15.0);
-
-      for (var month = 1; month <= 12; month++) {
-        final startDay0 = dayOfYear(DateTime(targetYear, month, 1)) - 1;
-        final nextStartDay0 = month == 12
-            ? safeTotal
-            : dayOfYear(DateTime(targetYear, month + 1, 1)) - 1;
-
-        final dividerAngle = -math.pi / 2 + (startDay0 * unitSweep);
-        final d1 = Offset(
-          center.dx + math.cos(dividerAngle) * (innerR - 3.0),
-          center.dy + math.sin(dividerAngle) * (innerR - 3.0),
-        );
-        final d2 = Offset(
-          center.dx + math.cos(dividerAngle) * outerR,
-          center.dy + math.sin(dividerAngle) * outerR,
-        );
-        canvas.drawLine(d1, d2, monthTickPaint);
-
-        final midDay0 = (startDay0 + nextStartDay0) / 2.0;
-        final labelAngle = -math.pi / 2 + (midDay0 * unitSweep);
+        final mid0 = (bucket.$2 + bucket.$3) / 2.0;
+        final labelAngle = -math.pi / 2 + (mid0 * unitSweep);
         final textPainter = TextPainter(
           text: TextSpan(
-            text: '$month',
+            text: '${bucket.$1}',
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: 10,
               fontWeight: FontWeight.w600,
               color: tickColor,
               height: 1.0,
@@ -192,59 +136,13 @@ class YearlyRgbWheelPainter extends CustomPainter {
         );
         textPainter.paint(canvas, labelOffset);
       }
-    } else {
-      final trackPaint = Paint()
-        ..color = trackColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = ringWidth
-        ..strokeCap = StrokeCap.butt;
-      canvas.drawCircle(center, radius, trackPaint);
-
-      final drawSweep = safeTotal <= 1 ? 2 * math.pi : unitSweep + 0.0025;
-      final arcPaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = ringWidth
-        ..strokeCap = StrokeCap.butt;
-
-      for (final day in recordedDays) {
-        if (day < 1 || day > safeTotal) continue;
-        final startAngle = -math.pi / 2 + ((day - 1) * unitSweep);
-        arcPaint.color = _resolveDayColor(day, safeTotal);
-        canvas.drawArc(rect, startAngle, drawSweep, false, arcPaint);
-      }
-
-      if (inkBorderColor != null) {
-        final miniOutline = Paint()
-          ..color = inkBorderColor!.withValues(alpha: 0.65)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.7;
-        canvas.drawCircle(center, innerR, miniOutline);
-        canvas.drawCircle(center, outerR, miniOutline);
-      }
-
-      if (showQuarterTicks) {
-        final tickPaint = Paint()
-          ..color = tickColor.withValues(alpha: 0.45)
-          ..strokeWidth = 1.2;
-        for (var q = 0; q < 4; q++) {
-          final angle = -math.pi / 2 + (q * math.pi / 2);
-          final p1 = Offset(
-            center.dx + math.cos(angle) * (innerR - 2),
-            center.dy + math.sin(angle) * (innerR - 2),
-          );
-          final p2 = Offset(
-            center.dx + math.cos(angle) * (outerR + 2),
-            center.dy + math.sin(angle) * (outerR + 2),
-          );
-          canvas.drawLine(p1, p2, tickPaint);
-        }
-      }
     }
 
-    final inspected = inspectedDayOfYear;
+    // 4) 검사/선택 중인 날짜 도트 인디케이터 (링 안쪽 가장자리)
+    final inspected = inspectedDayOfRange;
     if (inspected != null && inspected >= 1 && inspected <= safeTotal) {
       final theta = -math.pi / 2 + ((inspected - 0.5) * unitSweep);
-      final dotRadius = outerR + 3.5;
+      final dotRadius = innerR - 6.0;
       final dotCenter = Offset(
         center.dx + math.cos(theta) * dotRadius,
         center.dy + math.sin(theta) * dotRadius,
@@ -264,161 +162,15 @@ class YearlyRgbWheelPainter extends CustomPainter {
         trackColor != oldDelegate.trackColor ||
         tickColor != oldDelegate.tickColor ||
         selectedDotColor != oldDelegate.selectedDotColor ||
-        inkBorderColor != oldDelegate.inkBorderColor ||
-        pastelMixColor != oldDelegate.pastelMixColor ||
-        pastelMixAmount != oldDelegate.pastelMixAmount ||
-        year != oldDelegate.year ||
-        inspectedDayOfYear != oldDelegate.inspectedDayOfYear ||
+        range?.startDate != oldDelegate.range?.startDate ||
+        range?.cycleIndex != oldDelegate.range?.cycleIndex ||
+        inspectedDayOfRange != oldDelegate.inspectedDayOfRange ||
         ringWidth != oldDelegate.ringWidth ||
-        showQuarterTicks != oldDelegate.showQuarterTicks ||
         showMonthLabels != oldDelegate.showMonthLabels;
   }
 }
 
-/// `플래너` 서브탭 상단에 표시되는 365일 RGB 원형 미니 배지.
-class YearlyRgbMiniBadge extends StatelessWidget {
-  const YearlyRgbMiniBadge({
-    super.key,
-    required this.selectedDate,
-    required this.dailyPages,
-    required this.dailyFocusSeconds,
-    required this.studyLogs,
-    required this.onTap,
-  });
-
-  final DateTime selectedDate;
-  final Map<String, DailyPlannerPage> dailyPages;
-  final Map<String, int> dailyFocusSeconds;
-  final List<StudyLogEntry> studyLogs;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
-    final ink = _editorialInk(palette);
-    final year = selectedDate.year;
-    final totalDays = daysInYear(year);
-    final recordedDays = collectRecordedDaysForYear(
-      year: year,
-      dailyPages: dailyPages,
-      dailyFocusSeconds: dailyFocusSeconds,
-      studyLogs: studyLogs,
-    );
-    final currentDay = dayOfYear(selectedDate);
-    final todayColor = _harmonizeDayColor(
-      uniqueRgbColorForDayOfYear(currentDay, totalDays: totalDays),
-      palette,
-    );
-
-    return FlatCard(
-      padding: EdgeInsets.zero,
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        child: InkWell(
-          key: const Key('planner_rgb_mini_badge'),
-          onTap: () {
-            HapticFeedback.lightImpact();
-            onTap();
-          },
-          borderRadius: BorderRadius.circular(AppRadius.card),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: <Widget>[
-                SizedBox(
-                  width: 36,
-                  height: 36,
-                  child: RepaintBoundary(
-                    child: CustomPaint(
-                      painter: YearlyRgbWheelPainter(
-                        totalDays: totalDays,
-                        recordedDays: recordedDays,
-                        trackColor: palette.surfaceElevated,
-                        tickColor: palette.textMuted,
-                        selectedDotColor: palette.textPrimary,
-                        inkBorderColor: ink,
-                        pastelMixColor: _pastelMixColorFor(palette),
-                        pastelMixAmount: _pastelMixAmountFor(palette),
-                        ringWidth: 5.5,
-                        showQuarterTicks: false,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        '$year년 RGB $totalDays 기록',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.bodySemiBold(context),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${recordedDays.length} / $totalDays일 기록',
-                        key: const Key('planner_rgb_mini_count'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.tabular(
-                          AppTextStyles.caption(context),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: palette.background,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                    border: Border.all(color: palette.border, width: 1),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        '오늘의 색',
-                        style: AppTextStyles.caption(context).copyWith(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                          color: palette.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      Container(
-                        width: 11,
-                        height: 11,
-                        decoration: BoxDecoration(
-                          color: todayColor,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: ink, width: 0.8),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Icon(
-                  Icons.chevron_right,
-                  size: 18,
-                  color: palette.textMuted,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// `통계` 서브탭 상단에 표시되는 에디토리얼 365일 RGB 비즈 원형 캘린더 + 월별 공부 일수 차트 카드.
+/// `통계` 서브탭 상단에 표시되는 [365일 공부 컬러 여정 카드] + 분리된 [월별 학습 일수 카드].
 class YearlyRgbRingCard extends StatefulWidget {
   const YearlyRgbRingCard({
     super.key,
@@ -426,6 +178,8 @@ class YearlyRgbRingCard extends StatefulWidget {
     required this.dailyPages,
     required this.dailyFocusSeconds,
     required this.studyLogs,
+    this.journeyStartDate,
+    this.onUpdateJourneyStartDate,
     this.onGoToPlanner,
     this.onSelectDate,
   });
@@ -434,6 +188,8 @@ class YearlyRgbRingCard extends StatefulWidget {
   final Map<String, DailyPlannerPage> dailyPages;
   final Map<String, int> dailyFocusSeconds;
   final List<StudyLogEntry> studyLogs;
+  final DateTime? journeyStartDate;
+  final Future<void> Function(DateTime? startDate)? onUpdateJourneyStartDate;
   final VoidCallback? onGoToPlanner;
   final ValueChanged<DateTime>? onSelectDate;
 
@@ -442,43 +198,110 @@ class YearlyRgbRingCard extends StatefulWidget {
 }
 
 class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
-  static const double _wheelSize = 236;
+  static const double _wheelSize = 252;
 
-  late int _displayYear;
-  late int _inspectedDayOfYear;
+  late int _cycleOffset;
+  late DateTime _inspectedDate;
   int? _selectedChartMonth;
 
   @override
   void initState() {
     super.initState();
-    _displayYear = widget.selectedDate.year;
-    _inspectedDayOfYear = dayOfYear(widget.selectedDate);
+    _inspectedDate = DateTime(
+      widget.selectedDate.year,
+      widget.selectedDate.month,
+      widget.selectedDate.day,
+    );
+    _cycleOffset = journeyCycleIndexForDate(
+      _effectiveAnchorStartDate(),
+      _inspectedDate,
+    );
   }
 
   @override
   void didUpdateWidget(covariant YearlyRgbRingCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.selectedDate.year != oldWidget.selectedDate.year ||
-        dayOfYear(widget.selectedDate) != dayOfYear(oldWidget.selectedDate)) {
-      _displayYear = widget.selectedDate.year;
-      _inspectedDayOfYear = dayOfYear(widget.selectedDate);
+    final selectedChanged =
+        widget.selectedDate.year != oldWidget.selectedDate.year ||
+            widget.selectedDate.month != oldWidget.selectedDate.month ||
+            widget.selectedDate.day != oldWidget.selectedDate.day;
+    final anchorChanged = widget.journeyStartDate != oldWidget.journeyStartDate;
+    if (selectedChanged || anchorChanged) {
+      _inspectedDate = DateTime(
+        widget.selectedDate.year,
+        widget.selectedDate.month,
+        widget.selectedDate.day,
+      );
+      _cycleOffset = journeyCycleIndexForDate(
+        _effectiveAnchorStartDate(),
+        _inspectedDate,
+      );
       _selectedChartMonth = null;
     }
   }
 
-  void _shiftYear(int delta) {
+  DateTime _effectiveAnchorStartDate() {
+    return resolveJourneyStartDate(
+      customStartDate: widget.journeyStartDate,
+      fallbackDate: widget.selectedDate,
+      dailyPages: widget.dailyPages,
+      dailyFocusSeconds: widget.dailyFocusSeconds,
+      studyLogs: widget.studyLogs,
+    );
+  }
+
+  void _shiftCycle(int delta) {
     HapticFeedback.lightImpact();
+    final anchor = _effectiveAnchorStartDate();
+    final nextCycle = _cycleOffset + delta;
+    final nextRange = studyJourneyRangeFor(anchor, cycleIndex: nextCycle);
     setState(() {
-      _displayYear += delta;
+      _cycleOffset = nextCycle;
       _selectedChartMonth = null;
-      final maxDays = daysInYear(_displayYear);
-      if (_inspectedDayOfYear > maxDays) {
-        _inspectedDayOfYear = maxDays;
-      }
+      _inspectedDate = nextRange.containsDate(widget.selectedDate)
+          ? DateTime(
+              widget.selectedDate.year,
+              widget.selectedDate.month,
+              widget.selectedDate.day,
+            )
+          : nextRange.startDate;
     });
   }
 
-  void _handleWheelTap(TapUpDetails details, int totalDays) {
+  Future<void> _pickJourneyStartDate() async {
+    HapticFeedback.lightImpact();
+    final currentAnchor = _effectiveAnchorStartDate();
+    final first = DateTime(2020, 1, 1);
+    final last = DateTime(2035, 12, 31);
+    var initial = currentAnchor;
+    if (initial.isBefore(first)) initial = first;
+    if (initial.isAfter(last)) initial = last;
+
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: first,
+      lastDate: last,
+      locale: const Locale('ko', 'KR'),
+      helpText: '365일 공부 여정 시작일 선택',
+      cancelText: '취소',
+      confirmText: '시작일 적용',
+    );
+    if (picked == null || !mounted) return;
+    await widget.onUpdateJourneyStartDate?.call(picked);
+    if (!mounted) return;
+    setState(() {
+      _cycleOffset = journeyCycleIndexForDate(picked, widget.selectedDate);
+      _selectedChartMonth = null;
+      _inspectedDate = DateTime(
+        widget.selectedDate.year,
+        widget.selectedDate.month,
+        widget.selectedDate.day,
+      );
+    });
+  }
+
+  void _handleWheelTap(TapUpDetails details, StudyJourneyRange range) {
     const center = Offset(_wheelSize / 2, _wheelSize / 2);
     final dx = details.localPosition.dx - center.dx;
     final dy = details.localPosition.dy - center.dy;
@@ -487,13 +310,16 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
       return;
     }
     HapticFeedback.lightImpact();
-    final angle = (math.atan2(dy, dx) + math.pi / 2 + 2 * math.pi) % (2 * math.pi);
+    final angle =
+        (math.atan2(dy, dx) + math.pi / 2 + 2 * math.pi) % (2 * math.pi);
     final tappedDay =
-        ((angle / (2 * math.pi)) * totalDays).floor().clamp(0, totalDays - 1) +
+        ((angle / (2 * math.pi)) * range.totalDays)
+                .floor()
+                .clamp(0, range.totalDays - 1) +
             1;
-    final tappedDate = dateFromDayOfYear(_displayYear, tappedDay);
+    final tappedDate = range.dateForDayIndex(tappedDay);
     setState(() {
-      _inspectedDayOfYear = tappedDay;
+      _inspectedDate = tappedDate;
       _selectedChartMonth = tappedDate.month;
     });
   }
@@ -511,40 +337,46 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final inkLine = _editorialInk(palette);
-    final totalDays = daysInYear(_displayYear);
-    final recordedDays = collectRecordedDaysForYear(
-      year: _displayYear,
+    final anchorStart = _effectiveAnchorStartDate();
+    final range = studyJourneyRangeFor(anchorStart, cycleIndex: _cycleOffset);
+    final totalDays = range.totalDays;
+
+    final recordedDays = collectRecordedDaysForRange(
+      range: range,
       dailyPages: widget.dailyPages,
       dailyFocusSeconds: widget.dailyFocusSeconds,
       studyLogs: widget.studyLogs,
     );
     final recordedCount = recordedDays.length;
-    final isYearCompleted = recordedCount >= totalDays;
+    final isJourneyCompleted = recordedCount >= totalDays;
     final String percentText;
     if (recordedCount == 0) {
       percentText = '0%';
-    } else if (isYearCompleted) {
+    } else if (isJourneyCompleted) {
       percentText = '100%';
     } else {
       percentText = '${(recordedCount * 100 / totalDays).toStringAsFixed(1)}%';
     }
 
-    final safeInspectedDay = _inspectedDayOfYear.clamp(1, totalDays);
-    final inspectedDate = dateFromDayOfYear(_displayYear, safeInspectedDay);
-    final inspectedColor = _harmonizeDayColor(
-      uniqueRgbColorForDayOfYear(safeInspectedDay, totalDays: totalDays),
-      palette,
+    final inspectedDayIndex =
+        range.dayIndexForDate(_inspectedDate) ??
+            range.dayIndexForDate(widget.selectedDate) ??
+            1;
+    final inspectedDate = range.dateForDayIndex(inspectedDayIndex);
+    final inspectedColor = uniqueRgbColorForDayOfYear(
+      inspectedDayIndex,
+      totalDays: totalDays,
     );
 
-    final selectedYearSame = widget.selectedDate.year == _displayYear;
+    final selectedInRange = range.containsDate(widget.selectedDate);
+    final selectedDayIndex = range.dayIndexForDate(widget.selectedDate);
     final selectedDayRecorded =
-        selectedYearSame && recordedDays.contains(dayOfYear(widget.selectedDate));
+        selectedDayIndex != null && recordedDays.contains(selectedDayIndex);
     final isInspectingSelectedDay =
-        selectedYearSame && safeInspectedDay == dayOfYear(widget.selectedDate);
+        selectedDayIndex != null && inspectedDayIndex == selectedDayIndex;
 
-    final monthlyCounts = computeMonthlyStudyCounts(
-      year: _displayYear,
+    final monthlyCounts = computeMonthlyStudyCountsForRange(
+      range: range,
       recordedDays: recordedDays,
     );
     final bestMonth = findMostDiligentMonth(monthlyCounts);
@@ -552,8 +384,8 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
       recordedDays,
       totalDays: totalDays,
     );
-    final yearlyFocusSeconds = computeYearlyFocusSeconds(
-      year: _displayYear,
+    final journeyFocusSeconds = computeJourneyFocusSeconds(
+      range: range,
       dailyFocusSeconds: widget.dailyFocusSeconds,
     );
     final activeMonthNumber = (_selectedChartMonth ??
@@ -561,342 +393,402 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
             widget.selectedDate.month)
         .clamp(1, 12);
 
-    return FlatCard(
-      key: const Key('yearly_rgb_ring_card'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        FlatCard(
+          key: const Key('yearly_rgb_ring_card'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      'YEAR RECAP',
-                      style: AppTextStyles.caption(context).copyWith(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.4,
-                        color: palette.textSecondary,
-                      ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.primaryTint,
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                          ),
+                          child: Text(
+                            '$totalDays일 공부 컬러 여정',
+                            style: AppTextStyles.caption(context).copyWith(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: palette.primary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          range.yearSpanTitle,
+                          key: const Key('rgb_journey_year_title'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.tabular(
+                            AppTextStyles.title(context).copyWith(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.4,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          range.periodLabel,
+                          key: const Key('rgb_journey_period_text'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.tabular(
+                            AppTextStyles.caption(context).copyWith(
+                              fontSize: 11.5,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '$_displayYear',
-                      style: AppTextStyles.tabular(
-                        AppTextStyles.displayNumeric(context).copyWith(
-                          fontSize: 32,
-                          height: 1.0,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.8,
-                          color: palette.textPrimary,
+                  ),
+                  const SizedBox(width: 8),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: <Widget>[
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          _YearNavButton(
+                            key: const Key('rgb_ring_prev_year'),
+                            icon: Icons.chevron_left,
+                            tooltip: '이전 365일 여정',
+                            onTap: () => _shiftCycle(-1),
+                          ),
+                          const SizedBox(width: 4),
+                          _YearNavButton(
+                            key: const Key('rgb_ring_next_year'),
+                            icon: Icons.chevron_right,
+                            tooltip: '다음 365일 여정',
+                            onTap: () => _shiftCycle(1),
+                          ),
+                        ],
+                      ),
+                      if (widget.onUpdateJourneyStartDate != null) ...<Widget>[
+                        const SizedBox(height: 6),
+                        Material(
+                          color: palette.surfaceElevated,
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            key: const Key('rgb_pick_start_date_button'),
+                            onTap: _pickJourneyStartDate,
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.pill),
+                                border: Border.all(
+                                  color: palette.border,
+                                  width: 1,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  Icon(
+                                    Icons.event_outlined,
+                                    size: 12,
+                                    color: palette.textSecondary,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '시작일 변경',
+                                    style: AppTextStyles.caption(context)
+                                        .copyWith(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.textBody,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.elementGap),
+              SizedBox(
+                width: double.infinity,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: <Widget>[
+                    Padding(
+                      padding: const EdgeInsets.only(top: 30),
+                      child: GestureDetector(
+                        key: const Key('rgb_wheel_gesture_area'),
+                        onTapUp: (details) => _handleWheelTap(details, range),
+                        child: SizedBox(
+                          width: _wheelSize,
+                          height: _wheelSize,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: <Widget>[
+                              Positioned.fill(
+                                child: RepaintBoundary(
+                                  child: CustomPaint(
+                                    painter: YearlyRgbWheelPainter(
+                                      range: range,
+                                      totalDays: totalDays,
+                                      recordedDays: recordedDays,
+                                      trackColor: palette.surfaceElevated,
+                                      tickColor: palette.textSecondary,
+                                      selectedDotColor: palette.textPrimary,
+                                      inspectedDayOfRange: inspectedDayIndex,
+                                      ringWidth: 16,
+                                      showMonthLabels: true,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              IgnorePointer(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 52,
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          '$recordedCount',
+                                          key: const Key('rgb_ring_big_count'),
+                                          style: AppTextStyles.displayNumeric(
+                                            context,
+                                          ).copyWith(
+                                            fontSize: 32,
+                                            height: 1.05,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        '$totalDays일 중 $recordedCount일 기록',
+                                        key: const Key('rgb_ring_count_text'),
+                                        textAlign: TextAlign.center,
+                                        style: AppTextStyles.tabular(
+                                          AppTextStyles.caption(context)
+                                              .copyWith(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: palette.textBody,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 5),
+                                      if (isJourneyCompleted) ...<Widget>[
+                                        Text(
+                                          percentText,
+                                          style: AppTextStyles.tabular(
+                                            AppTextStyles.caption(context)
+                                                .copyWith(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: palette.primary,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Container(
+                                          key: const Key(
+                                            'rgb_ring_completed_badge',
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 3,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: palette.primaryTint,
+                                            borderRadius: BorderRadius.circular(
+                                              AppRadius.pill,
+                                            ),
+                                            border: Border.all(
+                                              color: palette.primary,
+                                              width: 1,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            '$totalDays일 RGB 완성!',
+                                            style:
+                                                AppTextStyles.caption(context)
+                                                    .copyWith(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w700,
+                                              color: palette.primary,
+                                            ),
+                                          ),
+                                        ),
+                                      ] else
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: palette.surfaceElevated,
+                                            borderRadius: BorderRadius.circular(
+                                              AppRadius.pill,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            '$percentText · 무중복 $totalDays색',
+                                            style: AppTextStyles.tabular(
+                                              AppTextStyles.caption(context)
+                                                  .copyWith(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w600,
+                                                color: palette.textSecondary,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '$_displayYear년 RGB 원형 기록',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.caption(context).copyWith(
-                        fontSize: 11.5,
-                        color: palette.textSecondary,
+                    Positioned(
+                      top: 0,
+                      right: 0,
+                      child: Material(
+                        color: palette.surfaceElevated,
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: const Key('rgb_today_color_pill'),
+                          onTap: widget.onSelectDate != null
+                              ? () {
+                                  HapticFeedback.lightImpact();
+                                  widget.onSelectDate?.call(inspectedDate);
+                                }
+                              : null,
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius:
+                                  BorderRadius.circular(AppRadius.pill),
+                              border:
+                                  Border.all(color: palette.border, width: 1),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Container(
+                                  key: const Key('rgb_today_color_dot'),
+                                  width: 11,
+                                  height: 11,
+                                  decoration: BoxDecoration(
+                                    color: inspectedColor,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: palette.border,
+                                      width: 0.8,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  isInspectingSelectedDay
+                                      ? '오늘의 색'
+                                      : '${inspectedDate.month}/${inspectedDate.day}',
+                                  key: const Key('rgb_today_color_label'),
+                                  style: AppTextStyles.tabular(
+                                    AppTextStyles.caption(context).copyWith(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
+              const SizedBox(height: AppSpacing.sectionGap),
+              Row(
                 children: <Widget>[
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      _YearNavButton(
-                        key: const Key('rgb_ring_prev_year'),
-                        icon: Icons.chevron_left,
-                        tooltip: '이전 연도',
-                        onTap: () => _shiftYear(-1),
-                      ),
-                      const SizedBox(width: 4),
-                      _YearNavButton(
-                        key: const Key('rgb_ring_next_year'),
-                        icon: Icons.chevron_right,
-                        tooltip: '다음 연도',
-                        onTap: () => _shiftYear(1),
-                      ),
-                    ],
+                  Expanded(
+                    child: _JourneyMetricTile(
+                      label: '최장 연속',
+                      value: '연속 $longestStreak일',
+                      valueKey: const Key('rgb_longest_streak_text'),
+                    ),
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '$_displayYear년 지금까지',
-                    style: AppTextStyles.tabular(
-                      AppTextStyles.caption(context).copyWith(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: palette.textSecondary,
-                      ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _JourneyMetricTile(
+                      label: '여정 순공',
+                      value: _formatYearlyFocus(journeyFocusSeconds),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _JourneyMetricTile(
+                      label: '최다 학습월',
+                      value: bestMonth != null ? '${bestMonth.month}월' : '-',
+                      valueKey: const Key('rgb_best_month_kpi'),
+                      highlight: bestMonth != null,
                     ),
                   ),
                 ],
               ),
+              if (widget.onGoToPlanner != null &&
+                  selectedInRange &&
+                  !selectedDayRecorded) ...<Widget>[
+                const SizedBox(height: AppSpacing.elementGap),
+                OutlinedButton(
+                  key: const Key('rgb_go_to_planner_button'),
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    widget.onGoToPlanner?.call();
+                  },
+                  child: const Text('오늘 플래너 기록하고 색 채우기'),
+                ),
+              ],
             ],
           ),
-          const SizedBox(height: 10),
-          Container(height: 1, color: inkLine),
-          const SizedBox(height: AppSpacing.elementGap),
-          SizedBox(
-            width: double.infinity,
-            child: Stack(
-              alignment: Alignment.center,
-              children: <Widget>[
-                Padding(
-                  padding: const EdgeInsets.only(top: 16),
-                  child: GestureDetector(
-                    key: const Key('rgb_wheel_gesture_area'),
-                    onTapUp: (details) => _handleWheelTap(details, totalDays),
-                    child: SizedBox(
-                      width: _wheelSize,
-                      height: _wheelSize,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: <Widget>[
-                          Positioned.fill(
-                            child: RepaintBoundary(
-                              child: CustomPaint(
-                                painter: YearlyRgbWheelPainter(
-                                  year: _displayYear,
-                                  totalDays: totalDays,
-                                  recordedDays: recordedDays,
-                                  trackColor: palette.isNatural
-                                      ? palette.surfaceElevated.withValues(
-                                          alpha: 0.55,
-                                        )
-                                      : palette.surfaceElevated,
-                                  tickColor: palette.textPrimary.withValues(
-                                    alpha: 0.78,
-                                  ),
-                                  selectedDotColor: palette.textPrimary,
-                                  inkBorderColor: inkLine,
-                                  pastelMixColor: _pastelMixColorFor(palette),
-                                  pastelMixAmount:
-                                      _pastelMixAmountFor(palette),
-                                  inspectedDayOfYear: safeInspectedDay,
-                                  ringWidth: 11.5,
-                                  showQuarterTicks: false,
-                                  showMonthLabels: true,
-                                ),
-                              ),
-                            ),
-                          ),
-                          IgnorePointer(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 46,
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Text(
-                                      '$recordedCount',
-                                      key: const Key('rgb_ring_big_count'),
-                                      style: AppTextStyles.displayNumeric(
-                                        context,
-                                      ).copyWith(
-                                        fontSize: 34,
-                                        height: 1.05,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '/ $totalDays일을 남겼어요',
-                                    key: const Key('rgb_ring_count_text'),
-                                    textAlign: TextAlign.center,
-                                    style: AppTextStyles.tabular(
-                                      AppTextStyles.caption(context).copyWith(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: palette.textBody,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 5),
-                                  if (isYearCompleted) ...<Widget>[
-                                    Text(
-                                      percentText,
-                                      style: AppTextStyles.tabular(
-                                        AppTextStyles.caption(context).copyWith(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: palette.primary,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Container(
-                                      key: const Key(
-                                        'rgb_ring_completed_badge',
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: palette.primaryTint,
-                                        borderRadius: BorderRadius.circular(
-                                          AppRadius.pill,
-                                        ),
-                                        border: Border.all(
-                                          color: palette.primary,
-                                          width: 1,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        '$totalDays일 RGB 완성!',
-                                        style: AppTextStyles.caption(context)
-                                            .copyWith(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w700,
-                                          color: palette.primary,
-                                        ),
-                                      ),
-                                    ),
-                                  ] else
-                                    Text(
-                                      '$percentText · 중복 없는 $totalDays색',
-                                      style: AppTextStyles.tabular(
-                                        AppTextStyles.caption(context).copyWith(
-                                          fontSize: 10,
-                                          color: palette.textMuted,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 0,
-                  right: 0,
-                  child: Material(
-                    color: palette.background,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      key: const Key('rgb_today_color_pill'),
-                      onTap: widget.onSelectDate != null
-                          ? () {
-                              HapticFeedback.lightImpact();
-                              widget.onSelectDate?.call(inspectedDate);
-                            }
-                          : null,
-                      borderRadius: BorderRadius.circular(AppRadius.pill),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(AppRadius.pill),
-                          border: Border.all(color: palette.border, width: 1),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Container(
-                              key: const Key('rgb_today_color_dot'),
-                              width: 11,
-                              height: 11,
-                              decoration: BoxDecoration(
-                                color: inspectedColor,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: inkLine,
-                                  width: 0.8,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              isInspectingSelectedDay
-                                  ? '오늘의 색'
-                                  : '${inspectedDate.month}/${inspectedDate.day}',
-                              key: const Key('rgb_today_color_label'),
-                              style: AppTextStyles.tabular(
-                                AppTextStyles.caption(context).copyWith(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: palette.textPrimary,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpacing.sectionGap),
-          Container(height: 1, color: inkLine),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: _YearlyKpiItem(
-                    label: '최장 연속',
-                    value: '연속 $longestStreak일',
-                    valueKey: const Key('rgb_longest_streak_text'),
-                  ),
-                ),
-                Expanded(
-                  child: _YearlyKpiItem(
-                    label: '올해 순공',
-                    value: _formatYearlyFocus(yearlyFocusSeconds),
-                  ),
-                ),
-                Expanded(
-                  child: _YearlyKpiItem(
-                    label: '가장 열심히 한 달',
-                    value: bestMonth != null ? '${bestMonth.month}월' : '-',
-                    valueKey: const Key('rgb_best_month_kpi'),
-                    highlight: bestMonth != null,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(height: 1, color: inkLine),
-          if (widget.onGoToPlanner != null &&
-              selectedYearSame &&
-              !selectedDayRecorded) ...<Widget>[
-            const SizedBox(height: AppSpacing.elementGap),
-            OutlinedButton(
-              key: const Key('rgb_go_to_planner_button'),
-              onPressed: () {
-                HapticFeedback.lightImpact();
-                widget.onGoToPlanner?.call();
-              },
-              child: const Text('오늘 플래너 기록하고 색 채우기'),
-            ),
-          ],
-          const SizedBox(height: AppSpacing.sectionGap),
-          _MonthlyAttendanceBarChart(
+        ),
+        const SizedBox(height: AppSpacing.sectionGap),
+        FlatCard(
+          key: const Key('yearly_monthly_bar_card'),
+          child: _MonthlyAttendanceBarChart(
             counts: monthlyCounts,
             bestMonth: bestMonth,
             selectedMonth: activeMonthNumber,
@@ -907,14 +799,14 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
               });
             },
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
-class _YearlyKpiItem extends StatelessWidget {
-  const _YearlyKpiItem({
+class _JourneyMetricTile extends StatelessWidget {
+  const _JourneyMetricTile({
     required this.label,
     required this.value,
     this.valueKey,
@@ -929,27 +821,16 @@ class _YearlyKpiItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      decoration: BoxDecoration(
+        color: palette.surfaceElevated,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: palette.border, width: 1),
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              value,
-              key: valueKey,
-              maxLines: 1,
-              style: AppTextStyles.tabular(
-                AppTextStyles.bodySemiBold(context).copyWith(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: highlight ? palette.primary : palette.textPrimary,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 3),
           Text(
             label,
             maxLines: 1,
@@ -958,6 +839,22 @@ class _YearlyKpiItem extends StatelessWidget {
             style: AppTextStyles.caption(context).copyWith(
               fontSize: 10.5,
               color: palette.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              key: valueKey,
+              maxLines: 1,
+              style: AppTextStyles.tabular(
+                AppTextStyles.bodySemiBold(context).copyWith(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: highlight ? palette.primary : palette.textPrimary,
+                ),
+              ),
             ),
           ),
         ],
@@ -983,10 +880,17 @@ class _MonthlyAttendanceBarChart extends StatelessWidget {
   final int selectedMonth;
   final ValueChanged<int> onSelectMonth;
 
+  MonthlyStudyCount _findSelectedItem() {
+    for (final item in counts) {
+      if (item.month == selectedMonth) return item;
+    }
+    return counts.first;
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final selectedItem = counts[(selectedMonth - 1).clamp(0, 11)];
+    final selectedItem = _findSelectedItem();
     final isSelectedBest =
         bestMonth != null && bestMonth!.month == selectedItem.month;
 
@@ -997,13 +901,8 @@ class _MonthlyAttendanceBarChart extends StatelessWidget {
         Row(
           children: <Widget>[
             Text(
-              'MONTHS · 월별 공부 일수',
-              style: AppTextStyles.caption(context).copyWith(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.7,
-                color: palette.textSecondary,
-              ),
+              '월별 학습 일수',
+              style: AppTextStyles.title(context).copyWith(fontSize: 16),
             ),
             const SizedBox(width: 8),
             Expanded(
@@ -1018,12 +917,11 @@ class _MonthlyAttendanceBarChart extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: bestMonth != null
                         ? palette.primaryTint
-                        : palette.background,
+                        : palette.surfaceElevated,
                     borderRadius: BorderRadius.circular(AppRadius.pill),
                     border: Border.all(
-                      color: bestMonth != null
-                          ? palette.primary
-                          : palette.border,
+                      color:
+                          bestMonth != null ? palette.primary : palette.border,
                       width: 1,
                     ),
                   ),
@@ -1163,7 +1061,7 @@ class _MonthlyAttendanceBarChart extends StatelessWidget {
           key: const Key('monthly_selected_detail'),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
-            color: palette.background,
+            color: palette.surfaceElevated,
             borderRadius: BorderRadius.circular(AppRadius.control),
             border: Border.all(color: palette.border, width: 1),
           ),
@@ -1249,12 +1147,6 @@ class _MonthlyBarColumn extends StatelessWidget {
     required this.onTap,
   });
 
-  static const Color _pastelBestFill = Color(0xFFEFC677);
-  static const Color _pastelSelectedFill = Color(0xFFC5DCF2);
-  static const Color _pastelRecordedFill = Color(0xFFC6DEB4);
-  static const Color _lightOutlineInk = Color(0xFF1F1814);
-  static const Color _darkOutlineInk = Color(0xFFD1D5DB);
-
   final MonthlyStudyCount item;
   final double plotHeight;
   final double maxScaleDays;
@@ -1272,15 +1164,12 @@ class _MonthlyBarColumn extends StatelessWidget {
 
     final Color fillColor;
     if (isBest) {
-      fillColor = _pastelBestFill;
+      fillColor = palette.primary;
     } else if (isSelected) {
-      fillColor = _pastelSelectedFill;
+      fillColor = palette.primary.withValues(alpha: 0.72);
     } else {
-      fillColor = _pastelRecordedFill;
+      fillColor = palette.primary.withValues(alpha: 0.38);
     }
-    final barOutline = palette.isDark
-        ? _darkOutlineInk.withValues(alpha: 0.72)
-        : _lightOutlineInk;
 
     return GestureDetector(
       key: Key('monthly_bar_${item.month}'),
@@ -1298,15 +1187,9 @@ class _MonthlyBarColumn extends StatelessWidget {
                 Container(
                   height: capacityHeight,
                   decoration: BoxDecoration(
-                    color: palette.surfaceElevated.withValues(alpha: 0.35),
+                    color: palette.surfaceElevated.withValues(alpha: 0.7),
                     borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(5),
-                    ),
-                    border: Border.all(
-                      color: isSelected
-                          ? barOutline
-                          : palette.border.withValues(alpha: 0.45),
-                      width: isSelected ? 1.1 : 0.7,
+                      top: Radius.circular(6),
                     ),
                   ),
                 ),
@@ -1316,11 +1199,7 @@ class _MonthlyBarColumn extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: fillColor,
                       borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(5),
-                      ),
-                      border: Border.all(
-                        color: barOutline,
-                        width: isSelected ? 1.4 : 1.0,
+                        top: Radius.circular(6),
                       ),
                     ),
                   ),
@@ -1351,7 +1230,7 @@ class _YearNavButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: palette.background,
+        color: palette.surfaceElevated,
         borderRadius: BorderRadius.circular(8),
         child: InkWell(
           onTap: onTap,

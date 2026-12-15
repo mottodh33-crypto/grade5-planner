@@ -71,6 +71,7 @@ class _AppShellState extends State<AppShell> {
   WeeklyTimetableStore _weeklyTimetable = const WeeklyTimetableStore();
   int _dailyGoalMinutes = PlannerStorage.defaultDailyGoalMinutes;
   bool _weekStartOnMonday = false;
+  DateTime? _journeyStartDate;
   late DateTime _selectedDate;
   bool _isLoading = true;
 
@@ -158,6 +159,7 @@ class _AppShellState extends State<AppShell> {
     final loadedWeeklyTimetable = await widget.storage.loadWeeklyTimetable();
     final loadedDailyGoalMinutes = await widget.storage.loadDailyGoalMinutes();
     final loadedWeekStartOnMonday = await widget.storage.loadWeekStartOnMonday();
+    final loadedJourneyStartDate = await widget.storage.loadJourneyStartDate();
     if (!mounted) return;
     _commitState(() {
       _sessions = loadedSessions;
@@ -170,6 +172,7 @@ class _AppShellState extends State<AppShell> {
       _weeklyTimetable = loadedWeeklyTimetable;
       _dailyGoalMinutes = loadedDailyGoalMinutes;
       _weekStartOnMonday = loadedWeekStartOnMonday;
+      _journeyStartDate = loadedJourneyStartDate;
       _isLoading = false;
     });
   }
@@ -476,6 +479,14 @@ class _AppShellState extends State<AppShell> {
     await widget.storage.saveWeekStartOnMonday(startOnMonday);
   }
 
+  Future<void> _updateJourneyStartDate(DateTime? startDate) async {
+    final normalized = startDate == null
+        ? null
+        : DateTime(startDate.year, startDate.month, startDate.day);
+    _commitState(() => _journeyStartDate = normalized);
+    await widget.storage.saveJourneyStartDate(normalized);
+  }
+
   Future<void> _recordCsatSession(
     CsatPeriod period,
     int elapsedSeconds,
@@ -606,6 +617,8 @@ class _AppShellState extends State<AppShell> {
           dailyFocusSeconds: _dailyFocusSeconds,
           weekStartOnMonday: _weekStartOnMonday,
           onToggleWeekStartOnMonday: _updateWeekStartOnMonday,
+          journeyStartDate: _journeyStartDate,
+          onUpdateJourneyStartDate: _updateJourneyStartDate,
           themeMode: widget.themeMode,
           onToggleThemeMode: widget.onToggleThemeMode,
           isLoading: _isLoading,

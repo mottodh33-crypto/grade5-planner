@@ -37,7 +37,7 @@ extension AppThemeModeX on AppThemeMode {
   Color get previewSwatch {
     switch (this) {
       case AppThemeMode.natural:
-        return const Color(0xFFE7C7AD);
+        return const Color(0xFF3F5E4D);
       case AppThemeMode.light:
         return const Color(0xFFFFFFFF);
       case AppThemeMode.dark:
@@ -89,20 +89,20 @@ class AppPalette extends ThemeExtension<AppPalette> {
   bool get isLight => mode == AppThemeMode.light;
   bool get isDark => mode == AppThemeMode.dark;
 
-  /// 따뜻한 피치·샌드 종이 & 에스프레소 잉크 감성의 내츄럴 팔레트 (기본 테마).
+  /// 따뜻한 웜 아이보리 종이 & 딥 올리브 그린 잉크 감성의 내츄럴 팔레트 (기본 테마).
   static const AppPalette natural = AppPalette(
     mode: AppThemeMode.natural,
-    background: Color(0xFFE7C7AD),
-    surface: Color(0xFFF5E6D8),
-    surfaceElevated: Color(0xFFEDD5C0),
-    border: Color(0xFFC5A287),
-    primary: Color(0xFF2B211B),
-    primaryTint: Color(0x1A2B211B),
-    onPrimary: Color(0xFFFAF3EB),
-    textPrimary: Color(0xFF1F1814),
-    textBody: Color(0xFF3E3028),
-    textSecondary: Color(0xFF6B5648),
-    textMuted: Color(0xFF937B6A),
+    background: Color(0xFFF5F0E6),
+    surface: Color(0xFFFFFDF8),
+    surfaceElevated: Color(0xFFECE5D6),
+    border: Color(0xFFDCD3C1),
+    primary: Color(0xFF3F5E4D),
+    primaryTint: Color(0x183F5E4D),
+    onPrimary: Color(0xFFFBF9F3),
+    textPrimary: Color(0xFF232622),
+    textBody: Color(0xFF424740),
+    textSecondary: Color(0xFF6B7167),
+    textMuted: Color(0xFF969B91),
   );
 
   /// 에브리타임(에타) 감성 고대비 OLED 블랙 팔레트.

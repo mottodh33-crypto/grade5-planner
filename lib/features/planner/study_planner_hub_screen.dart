@@ -45,6 +45,8 @@ class StudyPlannerHubScreen extends StatefulWidget {
     required this.dailyFocusSeconds,
     this.weekStartOnMonday = false,
     this.onToggleWeekStartOnMonday,
+    this.journeyStartDate,
+    this.onUpdateJourneyStartDate,
     this.themeMode = AppThemeMode.natural,
     this.onToggleThemeMode,
     required this.isLoading,
@@ -80,6 +82,8 @@ class StudyPlannerHubScreen extends StatefulWidget {
   final Map<String, int> dailyFocusSeconds;
   final bool weekStartOnMonday;
   final ValueChanged<bool>? onToggleWeekStartOnMonday;
+  final DateTime? journeyStartDate;
+  final Future<void> Function(DateTime? startDate)? onUpdateJourneyStartDate;
   final AppThemeMode themeMode;
   final VoidCallback? onToggleThemeMode;
   final bool isLoading;
@@ -566,14 +570,6 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                 widget.onToggleWeekStartOnMonday?.call(value),
                           ),
                           const SizedBox(height: AppSpacing.elementGap),
-                          YearlyRgbMiniBadge(
-                            selectedDate: widget.selectedDate,
-                            dailyPages: widget.dailyPages,
-                            dailyFocusSeconds: widget.dailyFocusSeconds,
-                            studyLogs: widget.studyLogs,
-                            onTap: () => _selectTab(_PlannerHubTab.stats),
-                          ),
-                          const SizedBox(height: AppSpacing.elementGap),
                         ],
                         DailyStudySheetCard(
                           selectedDate: widget.selectedDate,
@@ -617,6 +613,9 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                           dailyPages: widget.dailyPages,
                           dailyFocusSeconds: widget.dailyFocusSeconds,
                           studyLogs: widget.studyLogs,
+                          journeyStartDate: widget.journeyStartDate,
+                          onUpdateJourneyStartDate:
+                              widget.onUpdateJourneyStartDate,
                           onGoToPlanner: () => _selectTab(_PlannerHubTab.daily),
                           onSelectDate: (date) {
                             widget.onSelectDate(date);

@@ -34,6 +34,7 @@ class PlannerStorage {
   static const String weeklyTimetableKey = 'weekly_timetable_v1';
   static const String dailyGoalMinutesKey = 'daily_focus_goal_minutes_v1';
   static const String weekStartOnMondayKey = 'week_start_on_monday_v1';
+  static const String journeyStartDateKey = 'rgb_journey_start_date_v1';
 
   static const String defaultSessionId = 'session_default';
   static const int defaultDailyGoalMinutes = 480;
@@ -389,5 +390,29 @@ class PlannerStorage {
   Future<void> saveWeekStartOnMonday(bool value) async {
     final prefs = await _prefs();
     await prefs.setBool(weekStartOnMondayKey, value);
+  }
+
+  Future<DateTime?> loadJourneyStartDate() async {
+    final prefs = await _prefs();
+    final raw = prefs.getString(journeyStartDateKey);
+    if (raw == null || raw.isEmpty) return null;
+    final parts = raw.split('-');
+    if (parts.length != 3) return null;
+    final year = int.tryParse(parts[0]);
+    final month = int.tryParse(parts[1]);
+    final day = int.tryParse(parts[2]);
+    if (year == null || month == null || day == null) return null;
+    return DateTime(year, month, day);
+  }
+
+  Future<void> saveJourneyStartDate(DateTime? date) async {
+    final prefs = await _prefs();
+    if (date == null) {
+      await prefs.remove(journeyStartDateKey);
+      return;
+    }
+    final m = date.month.toString().padLeft(2, '0');
+    final d = date.day.toString().padLeft(2, '0');
+    await prefs.setString(journeyStartDateKey, '${date.year}-$m-$d');
   }
 }

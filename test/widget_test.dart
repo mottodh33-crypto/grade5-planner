@@ -1770,58 +1770,56 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 통계 탭 진입 -> 0 / 365일을 남겼어요, '오늘의 색' 배지(HEX 코드 미표시) 확인
+    // 통계 탭 진입 -> 365일 공부 컬러 여정, 365일 중 0일 기록, '오늘의 색' 배지(HEX 코드 미표시) 확인
     await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
     expect(find.byKey(const Key('yearly_rgb_ring_card')), findsOneWidget);
-    expect(find.text('YEAR RECAP'), findsOneWidget);
+    expect(find.byKey(const Key('yearly_monthly_bar_card')), findsOneWidget);
+    expect(find.text('365일 공부 컬러 여정'), findsOneWidget);
+    expect(find.text('YEAR RECAP'), findsNothing);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('rgb_journey_year_title'))).data,
+      '2026 / 2027',
+    );
     expect(
       tester.widget<Text>(find.byKey(const Key('rgb_ring_big_count'))).data,
       '0',
     );
     expect(
       tester.widget<Text>(find.byKey(const Key('rgb_ring_count_text'))).data,
-      '/ 365일을 남겼어요',
+      '365일 중 0일 기록',
     );
     expect(find.byKey(const Key('rgb_today_color_pill')), findsOneWidget);
     expect(find.text('오늘의 색'), findsOneWidget);
     expect(find.byKey(const Key('rgb_selected_day_color_code')), findsNothing);
     expect(find.textContaining('#'), findsNothing);
 
-    // '오늘 플래너 기록하고 색 채우기' CTA -> 플래너 탭 이동
+    // '오늘 플래너 기록하고 색 채우기' CTA -> 일간 탭 이동 (중복 미니 배지 미표시 확인)
     await tester.ensureVisible(find.byKey(const Key('rgb_go_to_planner_button')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('rgb_go_to_planner_button')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('planner_rgb_mini_badge')), findsOneWidget);
-    expect(find.textContaining('0 / 365일'), findsOneWidget);
-    expect(find.text('오늘의 색'), findsOneWidget);
-    expect(find.textContaining('#'), findsNothing);
+    expect(find.byKey(const Key('planner_rgb_mini_badge')), findsNothing);
 
-    // 타임테이블 10분 칸 1개 클릭 -> 미니 배지 즉시 1 / 365일 반영
+    // 타임테이블 10분 칸 1개 클릭 후 통계 탭 복귀 -> 365일 중 1일 기록 및 오늘의 색 확인
     final gridFinder = find.byKey(const Key('daily_timetable_grid_surface'));
     await tester.ensureVisible(gridFinder);
     await tester.pumpAndSettle();
     await tester.tapAt(tester.getTopLeft(gridFinder) + const Offset(28, 12));
     await tester.pumpAndSettle();
-    expect(find.textContaining('1 / 365일'), findsOneWidget);
 
-    // 미니 배지 탭 -> 통계 탭 복귀 후 1 / 365일을 남겼어요 및 오늘의 색 확인
-    await tester.ensureVisible(find.byKey(const Key('planner_rgb_mini_badge')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('planner_rgb_mini_badge')));
-    await tester.pumpAndSettle();
+    await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
     expect(
       tester.widget<Text>(find.byKey(const Key('rgb_ring_big_count'))).data,
       '1',
     );
     expect(
       tester.widget<Text>(find.byKey(const Key('rgb_ring_count_text'))).data,
-      '/ 365일을 남겼어요',
+      '365일 중 1일 기록',
     );
     expect(find.text('오늘의 색'), findsOneWidget);
 
-    // 휠 탭 인터랙션으로 다른 날짜 색상 검사 및 연도 전환
+    // 휠 탭 인터랙션으로 다른 날짜 색상 검사 및 여정 회차 전환
     final wheelArea = find.byKey(const Key('rgb_wheel_gesture_area'));
     await tester.ensureVisible(wheelArea);
     await tester.pumpAndSettle();
@@ -1837,14 +1835,20 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('rgb_ring_prev_year')));
     await tester.pumpAndSettle();
-    expect(find.text('2025년 RGB 원형 기록'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('rgb_journey_year_title'))).data,
+      '2025 / 2026',
+    );
 
     await tester.tap(find.byKey(const Key('rgb_ring_next_year')));
     await tester.pumpAndSettle();
-    expect(find.text('2026년 RGB 원형 기록'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('rgb_journey_year_title'))).data,
+      '2026 / 2027',
+    );
     expect(tester.takeException(), isNull);
 
-    // 2026년 365일 전체 기록 시 365 / 365일을 남겼어요, 100%, '365일 RGB 완성!' 및 360px 3종 테마 무오버플로우 확인
+    // 2026년 1월 1일~12월 31일 365일 전체 기록 시 '2026', 365일 중 365일 기록, 100%, '365일 RGB 완성!' 및 360px 3종 테마 무오버플로우 확인
     final allDays2026 = <String, int>{};
     for (var day = 1; day <= 365; day++) {
       final date = dateFromDayOfYear(2026, day);
@@ -1865,12 +1869,16 @@ void main() {
     await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
 
     expect(
+      tester.widget<Text>(find.byKey(const Key('rgb_journey_year_title'))).data,
+      '2026',
+    );
+    expect(
       tester.widget<Text>(find.byKey(const Key('rgb_ring_big_count'))).data,
       '365',
     );
     expect(
       tester.widget<Text>(find.byKey(const Key('rgb_ring_count_text'))).data,
-      '/ 365일을 남겼어요',
+      '365일 중 365일 기록',
     );
     expect(find.text('100%'), findsOneWidget);
     expect(find.byKey(const Key('rgb_ring_completed_badge')), findsOneWidget);
@@ -3874,6 +3882,108 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }
+  });
+
+  test('StudyJourneyRange는 시작일(YYYY.MM.DD) 기준 365/366일 여정, 2026 / 2027 연도 표기 및 시작월 기준 12개월을 정확히 계산한다', () {
+    // 1) 2026-12-16 시작 -> 2026.12.16 ~ 2027.12.15 (365일, '2026 / 2027')
+    final decRange = studyJourneyRangeFor(DateTime(2026, 12, 16));
+    expect(decRange.yearSpanTitle, '2026 / 2027');
+    expect(decRange.periodLabel, '2026.12.16 ~ 2027.12.15');
+    expect(decRange.totalDays, 365);
+    expect(decRange.dayIndexForDate(DateTime(2026, 12, 16)), 1);
+    // 2027-01-17은 16일(12/16~12/31) + 17일(1/1~1/17) = 33일차
+    expect(decRange.dayIndexForDate(DateTime(2027, 1, 17)), 33);
+    expect(decRange.dayIndexForDate(DateTime(2027, 12, 15)), 365);
+    expect(decRange.dayIndexForDate(DateTime(2027, 12, 16)), isNull);
+    expect(
+      journeyCycleIndexForDate(DateTime(2026, 12, 16), DateTime(2027, 1, 17)),
+      0,
+    );
+
+    final decCounts = computeMonthlyStudyCountsForRange(
+      range: decRange,
+      recordedDays: <int>{1, 2, 33},
+    );
+    expect(decCounts.length, 12);
+    expect(
+      decCounts.map((c) => c.month).toList(),
+      <int>[12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+    );
+    expect(
+      decCounts.fold<int>(0, (sum, item) => sum + item.totalDays),
+      365,
+    );
+    expect(decCounts.first.recordedDays, 2); // 12월 16, 17일
+    expect(decCounts[1].recordedDays, 1); // 1월 17일
+
+    // 2) 2026-01-01 시작 -> '2026'
+    final janRange = studyJourneyRangeFor(DateTime(2026, 1, 1));
+    expect(janRange.yearSpanTitle, '2026');
+    expect(janRange.totalDays, 365);
+
+    // 3) 윤년 2/29 포함 여정 -> 366일
+    final leapRange = studyJourneyRangeFor(DateTime(2023, 12, 16));
+    expect(leapRange.yearSpanTitle, '2023 / 2024');
+    expect(leapRange.totalDays, 366);
+  });
+
+  testWidgets('2026년 12월 16일 시작해 2027년 1월 17일에 조회해도 끊김 없이 2026 / 2027로 이어지고 웜 아이보리·딥 올리브 내츄럴 테마를 표시한다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final crossYearFocus = <String, int>{
+      for (var d = 16; d <= 31; d++) focusDateKey(DateTime(2026, 12, d)): 1800,
+      for (var d = 1; d <= 17; d++) focusDateKey(DateTime(2027, 1, d)): 2400,
+    };
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      PlannerStorage.dailyFocusSecondsKey: jsonEncode(crossYearFocus),
+    });
+
+    DateTime jan2027Clock() => DateTime(2027, 1, 17, 14, 0, 0);
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(enableMobileAds: false, clock: jan2027Clock),
+    );
+    await tester.pumpAndSettle();
+
+    // 기본 내츄럴 모드: 웜 아이보리 종이(#F5F0E6) + 딥 올리브 그린(#3F5E4D)
+    final palette = AppPalette.of(
+      tester.element(find.byKey(const Key('today_focus_time'))),
+    );
+    expect(palette.mode, AppThemeMode.natural);
+    expect(palette.background, const Color(0xFFF5F0E6));
+    expect(palette.primary, const Color(0xFF3F5E4D));
+
+    // 통계 탭 진입 -> 12/16~1/17 연속 33일 + '2026 / 2027' 표기 확인
+    await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
+    expect(
+      tester.widget<Text>(find.byKey(const Key('rgb_journey_year_title'))).data,
+      '2026 / 2027',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('rgb_journey_period_text'))).data,
+      '2026.12.16 ~ 2027.12.15',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('rgb_ring_big_count'))).data,
+      '33',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('rgb_ring_count_text'))).data,
+      '365일 중 33일 기록',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('rgb_longest_streak_text'))).data,
+      '연속 33일',
+    );
+    expect(find.byKey(const Key('rgb_pick_start_date_button')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
 
