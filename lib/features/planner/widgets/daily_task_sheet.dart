@@ -7,7 +7,7 @@ import '../../../theme/app_colors.dart';
 import '../../../theme/app_text_styles.dart';
 import '../../../theme/app_tokens.dart';
 
-/// 일간 스터디 플래너 좌측 과목별 TO DO 목록에 할 일을 추가하거나 수정하는 바텀시트.
+/// 일간 스터디 플래너 좌측 과목별 TO DO 목록의 할 일을 수정하는 바텀시트.
 Future<DailyTaskItem?> showDailyTaskSheet(
   BuildContext context, {
   required List<StudySubject> subjects,
@@ -22,6 +22,25 @@ Future<DailyTaskItem?> showDailyTaskSheet(
       subjects: subjects,
       initialTask: initialTask,
       initialSubjectId: initialSubjectId,
+      isBatchCreate: false,
+    ),
+  );
+}
+
+/// 줄바꿈으로 한 과목에 여러 줄의 할 일을 한 번에 추가하는 바텀시트.
+Future<List<DailyTaskItem>?> showDailyTasksAddSheet(
+  BuildContext context, {
+  required List<StudySubject> subjects,
+  String? initialSubjectId,
+}) {
+  return showModalBottomSheet<List<DailyTaskItem>>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (context) => _DailyTaskSheet(
+      subjects: subjects,
+      initialSubjectId: initialSubjectId,
+      isBatchCreate: true,
     ),
   );
 }
@@ -31,11 +50,13 @@ class _DailyTaskSheet extends StatefulWidget {
     required this.subjects,
     this.initialTask,
     this.initialSubjectId,
+    this.isBatchCreate = false,
   });
 
   final List<StudySubject> subjects;
   final DailyTaskItem? initialTask;
   final String? initialSubjectId;
+  final bool isBatchCreate;
 
   @override
   State<_DailyTaskSheet> createState() => _DailyTaskSheetState();
@@ -129,9 +150,18 @@ class _DailyTaskSheetState extends State<_DailyTaskSheet> {
     });
   }
 
+  List<String> _parsedLines() {
+    return _titleController.text
+        .split(RegExp(r'\r?\n'))
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty)
+        .toList(growable: false);
+  }
+
   void _submit() {
+    final lines = _parsedLines();
     final title = _titleController.text.trim();
-    if (title.isEmpty) {
+    if (lines.isEmpty || title.isEmpty) {
       setState(() {
         _validationError = '할 일 내용을 입력해 주세요';
       });
@@ -168,22 +198,32 @@ class _DailyTaskSheetState extends State<_DailyTaskSheet> {
         existing.copyWith(
           subjectId: resolvedSubjectId,
           subjectTag: resolvedTag,
-          title: title,
+          title: lines.join(' '),
         ),
       );
       return;
     }
 
-    _taskSeq += 1;
-    Navigator.of(context).pop(
-      DailyTaskItem(
-        id: 'task_${DateTime.now().microsecondsSinceEpoch}_$_taskSeq',
-        subjectId: resolvedSubjectId,
-        subjectTag: resolvedTag,
-        title: title,
-        isDone: false,
-      ),
-    );
+    final baseMicros = DateTime.now().microsecondsSinceEpoch;
+    final items = <DailyTaskItem>[
+      for (final line in lines)
+        () {
+          _taskSeq += 1;
+          return DailyTaskItem(
+            id: 'task_${baseMicros}_$_taskSeq',
+            subjectId: resolvedSubjectId,
+            subjectTag: resolvedTag,
+            title: line,
+            isDone: false,
+          );
+        }(),
+    ];
+
+    if (widget.isBatchCreate) {
+      Navigator.of(context).pop(items);
+    } else {
+      Navigator.of(context).pop(items.first);
+    }
   }
 
   @override
@@ -194,6 +234,7 @@ class _DailyTaskSheetState extends State<_DailyTaskSheet> {
     final currentTag = _tagController.text.trim();
     final isEditing = widget.initialTask != null;
     final hasSubjects = widget.subjects.isNotEmpty;
+    final lineCount = _parsedLines().length;
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: maxHeight),
@@ -201,121 +242,197 @@ class _DailyTaskSheetState extends State<_DailyTaskSheet> {
         padding: EdgeInsets.only(bottom: bottomInset),
         child: SafeArea(
           top: false,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpacing.cardPadding),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  isEditing ? '할 일 수정' : '오늘의 할 일 추가',
-                  style: AppTextStyles.title(context),
-                ),
-                const SizedBox(height: AppSpacing.sectionGap),
-                Text('과목 형광펜 (선택)', style: AppTextStyles.bodySemiBold(context)),
-                const SizedBox(height: AppSpacing.elementGap),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    for (final subject in widget.subjects)
-                      _SubjectHighlighterChip(
-                        key: Key('task_subject_${subject.id}'),
-                        subject: subject,
-                        selected: _selectedSubjectId == subject.id,
-                        onTap: () => _selectSubject(subject),
-                      ),
-                    if (!hasSubjects)
-                      for (final tag in _fallbackTags)
-                        _TagChoiceChip(
-                          key: Key('task_tag_$tag'),
-                          label: tag,
-                          selected: currentTag == tag,
-                          onTap: () => _selectFallbackTag(tag),
-                        ),
-                    _TagChoiceChip(
-                      key: const Key('task_tag_none'),
-                      label: '태그 없음',
-                      selected: _selectedSubjectId.isEmpty && currentTag.isEmpty,
-                      onTap: _clearTag,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.elementGap),
-                TextField(
-                  key: const Key('daily_task_tag_field'),
-                  controller: _tagController,
-                  style: AppTextStyles.body(context),
-                  scrollPadding: const EdgeInsets.only(bottom: 120),
-                  textInputAction: TextInputAction.next,
-                  maxLength: 14,
-                  decoration: const InputDecoration(
-                    hintText: '직접 입력 (예: 수학Ⅱ, 온클)',
-                    counterText: '',
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.cardPadding,
+                    AppSpacing.cardPadding,
+                    AppSpacing.cardPadding,
+                    12,
                   ),
-                  onChanged: (value) {
-                    setState(() {
-                      _validationError = null;
-                      final trimmed = value.trim();
-                      final matches = widget.subjects
-                          .where((s) => s.name.trim() == trimmed);
-                      _selectedSubjectId =
-                          matches.isNotEmpty ? matches.first.id : '';
-                    });
-                  },
-                ),
-                const SizedBox(height: AppSpacing.sectionGap),
-                Text('할 일 내용', style: AppTextStyles.bodySemiBold(context)),
-                const SizedBox(height: AppSpacing.elementGap),
-                TextField(
-                  key: const Key('daily_task_title_field'),
-                  controller: _titleController,
-                  autofocus: true,
-                  style: AppTextStyles.body(context),
-                  scrollPadding: const EdgeInsets.only(bottom: 120),
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _submit(),
-                  decoration: const InputDecoration(
-                    hintText: '예: 개념원리 III-4.01 & 오답 정리',
-                  ),
-                  onChanged: (_) => setState(() => _validationError = null),
-                ),
-                if (_validationError != null) ...<Widget>[
-                  const SizedBox(height: AppSpacing.elementGap),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: palette.background,
-                      borderRadius: BorderRadius.circular(AppRadius.control),
-                      border: Border.all(
-                        color: palette.textPrimary,
-                        width: 1,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        isEditing ? '할 일 수정' : '오늘의 할 일 추가',
+                        style: AppTextStyles.title(context),
                       ),
-                    ),
-                    child: Row(
-                      children: <Widget>[
-                        Icon(
-                          Icons.info_outline,
-                          size: 18,
-                          color: palette.textPrimary,
-                        ),
-                        const SizedBox(width: AppSpacing.elementGap),
-                        Expanded(
-                          child: Text(
-                            _validationError!,
-                            style: AppTextStyles.caption(context).copyWith(
-                              color: palette.textPrimary,
-                              fontWeight: FontWeight.w600,
+                      const SizedBox(height: AppSpacing.sectionGap),
+                      Text(
+                        '과목 형광펜 (선택)',
+                        style: AppTextStyles.bodySemiBold(context),
+                      ),
+                      const SizedBox(height: AppSpacing.elementGap),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: <Widget>[
+                          for (final subject in widget.subjects)
+                            _SubjectHighlighterChip(
+                              key: Key('task_subject_${subject.id}'),
+                              subject: subject,
+                              selected: _selectedSubjectId == subject.id,
+                              onTap: () => _selectSubject(subject),
                             ),
+                          if (!hasSubjects)
+                            for (final tag in _fallbackTags)
+                              _TagChoiceChip(
+                                key: Key('task_tag_$tag'),
+                                label: tag,
+                                selected: currentTag == tag,
+                                onTap: () => _selectFallbackTag(tag),
+                              ),
+                          _TagChoiceChip(
+                            key: const Key('task_tag_none'),
+                            label: '태그 없음',
+                            selected:
+                                _selectedSubjectId.isEmpty && currentTag.isEmpty,
+                            onTap: _clearTag,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.elementGap),
+                      TextField(
+                        key: const Key('daily_task_tag_field'),
+                        controller: _tagController,
+                        style: AppTextStyles.body(context),
+                        scrollPadding: const EdgeInsets.only(bottom: 120),
+                        textInputAction: TextInputAction.next,
+                        maxLength: 14,
+                        decoration: const InputDecoration(
+                          hintText: '직접 입력 (예: 수학Ⅱ, 온클)',
+                          counterText: '',
+                        ),
+                        onChanged: (value) {
+                          setState(() {
+                            _validationError = null;
+                            final trimmed = value.trim();
+                            final matches = widget.subjects
+                                .where((s) => s.name.trim() == trimmed);
+                            _selectedSubjectId =
+                                matches.isNotEmpty ? matches.first.id : '';
+                          });
+                        },
+                      ),
+                      const SizedBox(height: AppSpacing.sectionGap),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              isEditing
+                                  ? '할 일 내용'
+                                  : '할 일 내용 (줄바꿈으로 여러 줄 추가 가능)',
+                              style: AppTextStyles.bodySemiBold(context),
+                            ),
+                          ),
+                          if (!isEditing && lineCount >= 2)
+                            Container(
+                              key: const Key('daily_task_multiline_badge'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.primaryTint,
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.pill),
+                              ),
+                              child: Text(
+                                '$lineCount줄 등록',
+                                style: AppTextStyles.tabular(
+                                  AppTextStyles.caption(context).copyWith(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: palette.primary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.elementGap),
+                      TextField(
+                        key: const Key('daily_task_title_field'),
+                        controller: _titleController,
+                        autofocus: true,
+                        style: AppTextStyles.body(context),
+                        scrollPadding: const EdgeInsets.only(bottom: 120),
+                        keyboardType: isEditing
+                            ? TextInputType.text
+                            : TextInputType.multiline,
+                        minLines: isEditing ? 1 : 3,
+                        maxLines: isEditing ? 3 : 6,
+                        textInputAction: isEditing
+                            ? TextInputAction.done
+                            : TextInputAction.newline,
+                        onSubmitted: isEditing ? (_) => _submit() : null,
+                        decoration: InputDecoration(
+                          hintText: isEditing
+                              ? '예: 개념원리 III-4.01 & 오답 정리'
+                              : '한 줄에 하나씩 적어 여러 줄을 한 번에 추가하세요\n예) 개념원리 3단원 풀이\n오답 노트 정리',
+                        ),
+                        onChanged: (_) =>
+                            setState(() => _validationError = null),
+                      ),
+                      if (_validationError != null) ...<Widget>[
+                        const SizedBox(height: AppSpacing.elementGap),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: palette.background,
+                            borderRadius:
+                                BorderRadius.circular(AppRadius.control),
+                            border: Border.all(
+                              color: palette.textPrimary,
+                              width: 1,
+                            ),
+                          ),
+                          child: Row(
+                            children: <Widget>[
+                              Icon(
+                                Icons.info_outline,
+                                size: 18,
+                                color: palette.textPrimary,
+                              ),
+                              const SizedBox(width: AppSpacing.elementGap),
+                              Expanded(
+                                child: Text(
+                                  _validationError!,
+                                  style: AppTextStyles.caption(context)
+                                      .copyWith(
+                                    color: palette.textPrimary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
-                    ),
+                    ],
                   ),
-                ],
-                const SizedBox(height: AppSpacing.cardPadding),
-                Row(
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.cardPadding,
+                  8,
+                  AppSpacing.cardPadding,
+                  AppSpacing.cardPadding,
+                ),
+                decoration: BoxDecoration(
+                  color: palette.surface,
+                  border: Border(
+                    top: BorderSide(color: palette.border, width: 1),
+                  ),
+                ),
+                child: Row(
                   children: <Widget>[
                     Expanded(
                       child: OutlinedButton(
@@ -328,13 +445,17 @@ class _DailyTaskSheetState extends State<_DailyTaskSheet> {
                       child: FilledButton(
                         key: const Key('save_daily_task_button'),
                         onPressed: _submit,
-                        child: Text(isEditing ? '저장' : '추가'),
+                        child: Text(
+                          isEditing
+                              ? '저장'
+                              : (lineCount >= 2 ? '$lineCount줄 추가' : '추가'),
+                        ),
                       ),
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

@@ -11,6 +11,7 @@ import '../../../theme/app_tokens.dart';
 import '../../../widgets/exam_session_bar.dart';
 import '../../../widgets/flat_card.dart';
 import '../../../widgets/segmented_pill_bar.dart';
+import '../../../widgets/theme_mode_button.dart';
 import '../planner/widgets/subject_form_sheet.dart';
 import 'widgets/grade_summary_card.dart';
 import 'widgets/subject_grade_card.dart';
@@ -36,7 +37,7 @@ class CalculatorScreen extends StatefulWidget {
     required this.onUpdateSubject,
     this.universityGpa = const UniversityGpaData(),
     this.onUpdateUniversityGpa,
-    this.isDarkMode = true,
+    this.themeMode = AppThemeMode.natural,
     this.onToggleThemeMode,
     this.initialUniversityMode = false,
   });
@@ -52,7 +53,7 @@ class CalculatorScreen extends StatefulWidget {
   final Future<void> Function(StudySubject subject) onUpdateSubject;
   final UniversityGpaData universityGpa;
   final ValueChanged<UniversityGpaData>? onUpdateUniversityGpa;
-  final bool isDarkMode;
+  final AppThemeMode themeMode;
   final VoidCallback? onToggleThemeMode;
   final bool initialUniversityMode;
 
@@ -146,18 +147,14 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
         ),
         actions: <Widget>[
           if (widget.onToggleThemeMode != null)
-            IconButton(
-              onPressed: () {
-                HapticFeedback.lightImpact();
-                widget.onToggleThemeMode?.call();
-              },
-              tooltip: widget.isDarkMode ? '라이트 모드로 전환' : '다크 모드로 전환',
-              icon: Icon(
-                widget.isDarkMode
-                    ? Icons.light_mode_outlined
-                    : Icons.dark_mode_outlined,
-                size: 20,
-                color: palette.textSecondary,
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: Center(
+                child: ThemeModeButton(
+                  buttonKey: const Key('calc_toggle_theme_button'),
+                  themeMode: widget.themeMode,
+                  onPressed: widget.onToggleThemeMode!,
+                ),
               ),
             ),
         ],

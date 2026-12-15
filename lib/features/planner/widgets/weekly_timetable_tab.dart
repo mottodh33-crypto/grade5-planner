@@ -17,6 +17,7 @@ import '../../../theme/app_text_styles.dart';
 import '../../../theme/app_tokens.dart';
 import '../../../widgets/flat_card.dart';
 import '../../../widgets/segmented_pill_bar.dart';
+import '../../../widgets/theme_mode_button.dart';
 
 /// 에브리타임(에타) 감성의 주간 시간표 + 학점/내신 요약 카드.
 class WeeklyTimetableTab extends StatefulWidget {
@@ -28,7 +29,7 @@ class WeeklyTimetableTab extends StatefulWidget {
     this.sessions = const <ExamSession>[],
     this.universityGpa = const UniversityGpaData(),
     this.onOpenCalculator,
-    this.isDarkMode = true,
+    this.themeMode = AppThemeMode.natural,
     this.onToggleThemeMode,
   });
 
@@ -38,7 +39,7 @@ class WeeklyTimetableTab extends StatefulWidget {
   final List<ExamSession> sessions;
   final UniversityGpaData universityGpa;
   final void Function({required bool universityMode})? onOpenCalculator;
-  final bool isDarkMode;
+  final AppThemeMode themeMode;
   final VoidCallback? onToggleThemeMode;
 
   @override
@@ -589,9 +590,11 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
                 key: const Key('tt_add_block_button'),
                 onPressed: () => _openBlockEditor(),
                 tooltip: '수업 추가',
+                padding: const EdgeInsets.all(6),
+                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                 icon: Icon(
                   Icons.add_rounded,
-                  size: 25,
+                  size: 24,
                   color: palette.textPrimary,
                 ),
               ),
@@ -599,9 +602,11 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
                 key: const Key('tt_settings_button'),
                 onPressed: _openTimetableSettingsSheet,
                 tooltip: '시간표 설정',
+                padding: const EdgeInsets.all(6),
+                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                 icon: Icon(
                   Icons.settings_outlined,
-                  size: 22,
+                  size: 21,
                   color: palette.textPrimary,
                 ),
               ),
@@ -609,28 +614,23 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
                 key: const Key('tt_actions_button'),
                 onPressed: _openTimetableActionsSheet,
                 tooltip: '시간표 관리',
+                padding: const EdgeInsets.all(6),
+                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                 icon: Icon(
                   Icons.library_books_outlined,
-                  size: 21,
+                  size: 20,
                   color: palette.textPrimary,
                 ),
               ),
-              if (widget.onToggleThemeMode != null)
-                IconButton(
-                  key: const Key('tt_toggle_theme_button'),
-                  onPressed: () {
-                    HapticFeedback.lightImpact();
-                    widget.onToggleThemeMode?.call();
-                  },
-                  tooltip: widget.isDarkMode ? '라이트 모드로 전환' : '다크 모드로 전환',
-                  icon: Icon(
-                    widget.isDarkMode
-                        ? Icons.light_mode_outlined
-                        : Icons.dark_mode_outlined,
-                    size: 20,
-                    color: palette.textSecondary,
-                  ),
+              if (widget.onToggleThemeMode != null) ...<Widget>[
+                const SizedBox(width: 2),
+                ThemeModeButton(
+                  buttonKey: const Key('tt_toggle_theme_button'),
+                  themeMode: widget.themeMode,
+                  onPressed: widget.onToggleThemeMode!,
+                  compact: true,
                 ),
+              ],
             ],
           ),
         ),

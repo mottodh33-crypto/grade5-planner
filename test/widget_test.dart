@@ -1578,20 +1578,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    // 기본값 다크 모드 확인
+    // 기본값 내츄럴 모드 확인
     expect(
-      Theme.of(tester.element(find.byKey(const Key('today_focus_time'))))
-          .brightness,
-      Brightness.dark,
+      AppPalette.of(tester.element(find.byKey(const Key('today_focus_time'))))
+          .mode,
+      AppThemeMode.natural,
     );
+    expect(find.text('내츄럴'), findsOneWidget);
 
-    // 라이트 모드로 전환 및 앱 재시작 후 영속성 확인
+    // 1탭 -> 화이트 모드로 전환 및 앱 재시작 후 영속성 확인
     await tester.tap(find.byKey(const Key('toggle_theme_button')));
     await tester.pumpAndSettle();
     expect(
-      Theme.of(tester.element(find.byKey(const Key('today_focus_time'))))
-          .brightness,
-      Brightness.light,
+      AppPalette.of(tester.element(find.byKey(const Key('today_focus_time'))))
+          .mode,
+      AppThemeMode.light,
     );
 
     await tester.pumpWidget(
@@ -1599,14 +1600,19 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      Theme.of(tester.element(find.byKey(const Key('today_focus_time'))))
-          .brightness,
-      Brightness.light,
+      AppPalette.of(tester.element(find.byKey(const Key('today_focus_time'))))
+          .mode,
+      AppThemeMode.light,
     );
 
-    // 다시 다크 모드로 전환 후 과목 컬러 선택 및 추가
+    // 1탭 -> 블랙 모드로 전환 후 과목 컬러 선택 및 추가
     await tester.tap(find.byKey(const Key('toggle_theme_button')));
     await tester.pumpAndSettle();
+    expect(
+      AppPalette.of(tester.element(find.byKey(const Key('today_focus_time'))))
+          .mode,
+      AppThemeMode.dark,
+    );
     expect(
       Theme.of(tester.element(find.byKey(const Key('today_focus_time'))))
           .brightness,
@@ -1633,7 +1639,7 @@ void main() {
     final sessions = await PlannerStorage(preferences: prefs).loadSessions();
     expect(sessions.first.subjects.first.colorIndex, 2);
 
-    // 다크 모드에서 4개 하단 탭 및 플래너 서브탭 모두 360px 무오버플로우 확인
+    // 블랙 모드에서 4개 하단 탭 및 플래너 서브탭 모두 360px 무오버플로우 확인
     for (final label in const <String>['순공', '시험', '플래너', '시간표']) {
       await _goBottomTab(tester, label);
       expect(tester.takeException(), isNull);
@@ -1648,16 +1654,16 @@ void main() {
     expect(find.text('과목별 누적 순공 비율'), findsOneWidget);
     expect(find.text('최근 7일 순공 추이'), findsOneWidget);
 
-    // 라이트 모드에서도 4개 하단 탭 및 플래너 서브탭 모두 360px 무오버플로우 확인
+    // 내츄럴 모드(1탭 복귀)에서도 4개 하단 탭 및 플래너 서브탭 모두 360px 무오버플로우 확인
     await _goBottomTab(tester, '순공');
     await tester.ensureVisible(find.byKey(const Key('toggle_theme_button')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('toggle_theme_button')));
     await tester.pumpAndSettle();
     expect(
-      Theme.of(tester.element(find.byKey(const Key('today_focus_time'))))
-          .brightness,
-      Brightness.light,
+      AppPalette.of(tester.element(find.byKey(const Key('today_focus_time'))))
+          .mode,
+      AppThemeMode.natural,
     );
 
     for (final label in const <String>['순공', '시험', '플래너', '시간표']) {
@@ -1665,6 +1671,18 @@ void main() {
       expect(tester.takeException(), isNull);
     }
     await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
+    expect(tester.takeException(), isNull);
+
+    // 화이트 모드(1탭)에서도 360px 무오버플로우 확인
+    await tester.ensureVisible(find.byKey(const Key('planner_toggle_theme_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('planner_toggle_theme_button')));
+    await tester.pumpAndSettle();
+    expect(
+      AppPalette.of(tester.element(find.byKey(const Key('yearly_rgb_ring_card'))))
+          .mode,
+      AppThemeMode.light,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -1752,12 +1770,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 통계 탭 진입 -> 0 / 365일, '오늘의 색' 배지(HEX 코드 미표시) 확인
+    // 통계 탭 진입 -> 0 / 365일을 남겼어요, '오늘의 색' 배지(HEX 코드 미표시) 확인
     await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
     expect(find.byKey(const Key('yearly_rgb_ring_card')), findsOneWidget);
+    expect(find.text('YEAR RECAP'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('rgb_ring_big_count'))).data,
+      '0',
+    );
     expect(
       tester.widget<Text>(find.byKey(const Key('rgb_ring_count_text'))).data,
-      '0 / 365일',
+      '/ 365일을 남겼어요',
     );
     expect(find.byKey(const Key('rgb_today_color_pill')), findsOneWidget);
     expect(find.text('오늘의 색'), findsOneWidget);
@@ -1783,14 +1806,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('1 / 365일'), findsOneWidget);
 
-    // 미니 배지 탭 -> 통계 탭 복귀 후 1 / 365일 및 오늘의 색 확인
+    // 미니 배지 탭 -> 통계 탭 복귀 후 1 / 365일을 남겼어요 및 오늘의 색 확인
     await tester.ensureVisible(find.byKey(const Key('planner_rgb_mini_badge')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('planner_rgb_mini_badge')));
     await tester.pumpAndSettle();
     expect(
+      tester.widget<Text>(find.byKey(const Key('rgb_ring_big_count'))).data,
+      '1',
+    );
+    expect(
       tester.widget<Text>(find.byKey(const Key('rgb_ring_count_text'))).data,
-      '1 / 365일',
+      '/ 365일을 남겼어요',
     );
     expect(find.text('오늘의 색'), findsOneWidget);
 
@@ -1817,7 +1844,7 @@ void main() {
     expect(find.text('2026년 RGB 원형 기록'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    // 2026년 365일 전체 기록 시 365 / 365일, 100%, '365일 RGB 완성!' 및 360px 양 테마 무오버플로우 확인
+    // 2026년 365일 전체 기록 시 365 / 365일을 남겼어요, 100%, '365일 RGB 완성!' 및 360px 3종 테마 무오버플로우 확인
     final allDays2026 = <String, int>{};
     for (var day = 1; day <= 365; day++) {
       final date = dateFromDayOfYear(2026, day);
@@ -1838,17 +1865,24 @@ void main() {
     await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
 
     expect(
+      tester.widget<Text>(find.byKey(const Key('rgb_ring_big_count'))).data,
+      '365',
+    );
+    expect(
       tester.widget<Text>(find.byKey(const Key('rgb_ring_count_text'))).data,
-      '365 / 365일',
+      '/ 365일을 남겼어요',
     );
     expect(find.text('100%'), findsOneWidget);
     expect(find.byKey(const Key('rgb_ring_completed_badge')), findsOneWidget);
     expect(find.text('365일 RGB 완성!'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    // 라이트 모드에서도 365일 RGB 차트 무오버플로우 확인
+    // 화이트 · 블랙 모드 전환 후에도 365일 RGB 차트 무오버플로우 확인
     await tester.ensureVisible(find.byKey(const Key('planner_toggle_theme_button')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('planner_toggle_theme_button')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
     await tester.tap(find.byKey(const Key('planner_toggle_theme_button')));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
@@ -2395,8 +2429,11 @@ void main() {
     expect(find.byKey(const Key('uni_all_years_breakdown_card')), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    // 라이트 모드 무오버플로우 확인
-    await tester.tap(find.byTooltip('라이트 모드로 전환'));
+    // 화이트 · 블랙 모드 전환 무오버플로우 확인
+    await tester.tap(find.byKey(const Key('calc_toggle_theme_button')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byKey(const Key('calc_toggle_theme_button')));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
@@ -3580,6 +3617,126 @@ void main() {
     expect(fakeDnd.isDndActive, isTrue);
     expect(find.text('자동 ON'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('시험 탭 26종 시험 선택기는 잘림 없이 줄바꿈되며 아래로 펼치기/선택이 동작한다 (360px)', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
+    await tester.pumpAndSettle();
+
+    await _goBottomTab(tester, '시험');
+    expect(find.byKey(const Key('quick_exam_chip_language')), findsOneWidget);
+    expect(find.text('전체 26종 펼치기'), findsOneWidget);
+    expect(find.byKey(const Key('csat_inline_all_exams_panel')), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // '전체 26종 펼치기' 탭 시 아래로 인라인 전체 목록 오픈
+    await tester.ensureVisible(find.byKey(const Key('quick_exam_all_chip')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('quick_exam_all_chip')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('csat_inline_all_exams_panel')), findsOneWidget);
+    expect(find.text('접기'), findsOneWidget);
+    expect(find.byKey(const Key('inline_exam_chip_language')), findsOneWidget);
+
+    // 인라인 목록에서 '어학' 선택 시 대비모드 전환 및 패널 자동 접힘
+    await tester.ensureVisible(
+      find.byKey(const Key('inline_exam_chip_language')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('inline_exam_chip_language')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('어학 대비모드'), findsOneWidget);
+    expect(find.byKey(const Key('csat_inline_all_exams_panel')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('데일리 플래너 과목별 줄노트 빈 줄 표시 및 여러 줄 할 일 한 번에 추가·개별 체크를 360px 3종 테마에서 검증한다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
+    await tester.pumpAndSettle();
+
+    // 과목 1개 추가 ('수학Ⅱ')
+    await tester.ensureVisible(find.byKey(const Key('quick_add_subject_수학')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('quick_add_subject_수학')));
+    await tester.pumpAndSettle();
+
+    await _goBottomTab(tester, '플래너');
+    expect(tester.takeException(), isNull);
+
+    final prefs = await SharedPreferences.getInstance();
+    final sessions = await PlannerStorage(preferences: prefs).loadSessions();
+    final mathId = sessions.first.subjects.first.id;
+
+    // 빈 줄노트 행 탭 -> 여러 줄 입력으로 3개 할 일 한 번에 등록
+    final emptyLineFinder = find.byKey(Key('planner_empty_todo_line_$mathId'));
+    await tester.ensureVisible(emptyLineFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(emptyLineFinder);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('daily_task_title_field')),
+      '개념원리 풀이\n오답 노트 정리\n기출 20문제',
+    );
+    await tester.pump();
+    expect(find.byKey(const Key('daily_task_multiline_badge')), findsOneWidget);
+    expect(find.text('3줄 등록'), findsOneWidget);
+    expect(find.text('3줄 추가'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('save_daily_task_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('개념원리 풀이'), findsOneWidget);
+    expect(find.text('오답 노트 정리'), findsOneWidget);
+    expect(find.text('기출 20문제'), findsOneWidget);
+
+    // 각 줄 독립 체크 확인
+    final pages =
+        await PlannerStorage(preferences: prefs).loadDailyPlannerPages();
+    final loadedTasks = pages.values.first.tasks;
+    expect(loadedTasks.length, 3);
+    await tester.ensureVisible(
+      find.byKey(Key('toggle_daily_task_${loadedTasks[1].id}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('toggle_daily_task_${loadedTasks[1].id}')));
+    await tester.pumpAndSettle();
+
+    final updatedPages =
+        await PlannerStorage(preferences: prefs).loadDailyPlannerPages();
+    expect(updatedPages.values.first.tasks[1].isDone, isTrue);
+    expect(updatedPages.values.first.tasks[0].isDone, isFalse);
+
+    // 3종 테마(내츄럴 -> 화이트 -> 블랙) 모두 무오버플로우 확인
+    for (var i = 0; i < 2; i++) {
+      await tester.ensureVisible(
+        find.byKey(const Key('planner_toggle_theme_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('planner_toggle_theme_button')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
   });
 }
 

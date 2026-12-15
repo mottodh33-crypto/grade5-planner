@@ -1166,190 +1166,198 @@ class _SubjectTodoColumn extends StatelessWidget {
 
     final hasNothing = subjects.isEmpty && tasks.isEmpty;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Container(
-          height: headerHeight,
-          padding: EdgeInsets.symmetric(horizontal: isCompactView ? 6 : 8),
-          decoration: BoxDecoration(
-            color: palette.background,
-            border: Border(
-              bottom: BorderSide(color: palette.border, width: 1),
-            ),
-          ),
-          child: Row(
-            children: <Widget>[
-              Expanded(
-                child: Text(
-                  'SUBJECT · TO DO',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.caption(context).copyWith(
-                    fontSize: isCompactView ? 9.5 : 10.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.5,
-                    color: palette.textPrimary,
-                  ),
-                ),
+    return CustomPaint(
+      painter: _RuledPaperBackgroundPainter(
+        topOffset: headerHeight,
+        lineSpacing: isCompactView ? 20.0 : 28.0,
+        lineColor: palette.border.withValues(alpha: 0.35),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Container(
+            height: headerHeight,
+            padding: EdgeInsets.symmetric(horizontal: isCompactView ? 6 : 8),
+            decoration: BoxDecoration(
+              color: palette.background,
+              border: Border(
+                bottom: BorderSide(color: palette.border, width: 1),
               ),
-              if (!isCompactView) ...<Widget>[
-                InkWell(
-                  key: const Key('planner_header_add_subject_button'),
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    onAddSubject();
-                  },
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
-                    child: Text(
-                      '+과목',
-                      style: AppTextStyles.caption(context).copyWith(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: palette.textSecondary,
-                      ),
+            ),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    'SUBJECT · TO DO',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.caption(context).copyWith(
+                      fontSize: isCompactView ? 9.5 : 10.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.5,
+                      color: palette.textPrimary,
                     ),
                   ),
                 ),
-                const SizedBox(width: 2),
-                Material(
-                  color: palette.primaryTint,
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                  child: InkWell(
-                    key: const Key('add_daily_task_button'),
+                if (!isCompactView) ...<Widget>[
+                  InkWell(
+                    key: const Key('planner_header_add_subject_button'),
                     onTap: () {
                       HapticFeedback.lightImpact();
-                      onAddTask(subjects.isEmpty ? null : activeSubjectId);
+                      onAddSubject();
                     },
                     borderRadius: BorderRadius.circular(AppRadius.pill),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 3,
-                      ),
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
                       child: Text(
-                        '+ 할 일',
+                        '+과목',
                         style: AppTextStyles.caption(context).copyWith(
                           fontSize: 10.5,
                           fontWeight: FontWeight.w700,
-                          color: palette.primary,
+                          color: palette.textSecondary,
                         ),
                       ),
                     ),
                   ),
-                ),
+                  const SizedBox(width: 2),
+                  Material(
+                    color: palette.primaryTint,
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                    child: InkWell(
+                      key: const Key('add_daily_task_button'),
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        onAddTask(subjects.isEmpty ? null : activeSubjectId);
+                      },
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 3,
+                        ),
+                        child: Text(
+                          '+ 할 일',
+                          style: AppTextStyles.caption(context).copyWith(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: palette.primary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
-        if (hasNothing)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 16, 10, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  '과목과 할 일을 추가하면 종이 플래너처럼 형광펜으로 정리할 수 있어요.',
-                  style: AppTextStyles.caption(context).copyWith(
-                    fontSize: 12.5,
-                    color: palette.textSecondary,
+          if (hasNothing)
+            Container(
+              color: palette.surface,
+              padding: const EdgeInsets.fromLTRB(10, 14, 10, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    '과목과 할 일을 추가하면 종이 플래너처럼 형광펜으로 정리할 수 있어요.',
+                    style: AppTextStyles.caption(context).copyWith(
+                      fontSize: 12.5,
+                      color: palette.textSecondary,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: <Widget>[
-                    Material(
-                      color: palette.primary,
-                      borderRadius: BorderRadius.circular(8),
-                      child: InkWell(
-                        key: const Key('planner_add_subject_button'),
-                        onTap: () {
-                          HapticFeedback.lightImpact();
-                          onAddSubject();
-                        },
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: <Widget>[
+                      Material(
+                        color: palette.primary,
                         borderRadius: BorderRadius.circular(8),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          child: Text(
-                            '+ 과목 추가',
-                            style: AppTextStyles.caption(context).copyWith(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: palette.onPrimary,
+                        child: InkWell(
+                          key: const Key('planner_add_subject_button'),
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            onAddSubject();
+                          },
+                          borderRadius: BorderRadius.circular(8),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            child: Text(
+                              '+ 과목 추가',
+                              style: AppTextStyles.caption(context).copyWith(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: palette.onPrimary,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                    Material(
-                      color: palette.background,
-                      borderRadius: BorderRadius.circular(8),
-                      child: InkWell(
-                        onTap: () {
-                          HapticFeedback.lightImpact();
-                          onAddTask(null);
-                        },
+                      Material(
+                        color: palette.background,
                         borderRadius: BorderRadius.circular(8),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: palette.border, width: 1),
-                          ),
-                          child: Text(
-                            '+ 할 일만 추가',
-                            style: AppTextStyles.caption(context).copyWith(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: palette.textBody,
+                        child: InkWell(
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            onAddTask(null);
+                          },
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: palette.border, width: 1),
+                            ),
+                            child: Text(
+                              '+ 할 일만 추가',
+                              style: AppTextStyles.caption(context).copyWith(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: palette.textBody,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          )
-        else ...<Widget>[
-          for (final subject in subjects)
-            _SubjectTodoGroup(
-              subject: subject,
-              tasks: tasksBySubjectId[subject.id] ?? const <DailyTaskItem>[],
-              isSelectedHighlighter:
-                  toolMode == _TimetableToolMode.paint &&
-                  activeSubjectId == subject.id,
-              isCompactView: isCompactView,
-              onSelectHighlighter: () => onSelectSubject(subject.id),
-              onEditSubject: () => onEditSubject(subject),
-              onAddTask: () => onAddTask(subject.id),
-              onEditTask: onEditTask,
-              onToggleTask: onToggleTask,
-              onDeleteTask: onDeleteTask,
-            ),
-          for (final entry in extraGroups.entries)
-            _LegacyTagTodoGroup(
-              tagLabel: entry.key,
-              tasks: entry.value,
-              isCompactView: isCompactView,
-              onEditTask: onEditTask,
-              onToggleTask: onToggleTask,
-              onDeleteTask: onDeleteTask,
-            ),
+                    ],
+                  ),
+                ],
+              ),
+            )
+          else ...<Widget>[
+            for (final subject in subjects)
+              _SubjectTodoGroup(
+                subject: subject,
+                tasks: tasksBySubjectId[subject.id] ?? const <DailyTaskItem>[],
+                isSelectedHighlighter:
+                    toolMode == _TimetableToolMode.paint &&
+                    activeSubjectId == subject.id,
+                isCompactView: isCompactView,
+                onSelectHighlighter: () => onSelectSubject(subject.id),
+                onEditSubject: () => onEditSubject(subject),
+                onAddTask: () => onAddTask(subject.id),
+                onEditTask: onEditTask,
+                onToggleTask: onToggleTask,
+                onDeleteTask: onDeleteTask,
+              ),
+            for (final entry in extraGroups.entries)
+              _LegacyTagTodoGroup(
+                tagLabel: entry.key,
+                tasks: entry.value,
+                isCompactView: isCompactView,
+                onEditTask: onEditTask,
+                onToggleTask: onToggleTask,
+                onDeleteTask: onDeleteTask,
+              ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
@@ -1383,9 +1391,11 @@ class _SubjectTodoGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     final highlighterColor = AppHighlighterPalette.colorAt(subject.colorIndex);
+    final emptyLineCount = tasks.isEmpty ? 3 : (tasks.length == 1 ? 2 : 1);
 
     return Container(
       decoration: BoxDecoration(
+        color: palette.surface,
         border: Border(
           bottom: BorderSide(
             color: palette.border.withValues(alpha: 0.7),
@@ -1397,7 +1407,7 @@ class _SubjectTodoGroup extends StatelessWidget {
         isCompactView ? 6 : 8,
         isCompactView ? 5 : 8,
         isCompactView ? 4 : 6,
-        isCompactView ? 5 : 7,
+        isCompactView ? 5 : 6,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1500,43 +1510,140 @@ class _SubjectTodoGroup extends StatelessWidget {
               ],
             ],
           ),
-          if (tasks.isEmpty && !isCompactView) ...<Widget>[
-            const SizedBox(height: 4),
-            InkWell(
-              onTap: () {
+          if (!isCompactView) const SizedBox(height: 3),
+          for (final task in tasks)
+            _DailyTaskLine(
+              task: task,
+              isCompactView: isCompactView,
+              onToggle: () {
                 HapticFeedback.lightImpact();
-                onAddTask();
+                onToggleTask(task.id);
               },
-              borderRadius: BorderRadius.circular(6),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-                child: Text(
-                  '+ ${subject.name} 할 일 추가',
-                  style: AppTextStyles.caption(context).copyWith(
-                    fontSize: 12,
-                    color: palette.textMuted,
-                  ),
-                ),
-              ),
+              onEdit: () => onEditTask(task),
+              onDelete: () {
+                HapticFeedback.lightImpact();
+                onDeleteTask(task.id);
+              },
             ),
-          ] else
-            for (final task in tasks)
-              _DailyTaskLine(
-                task: task,
-                isCompactView: isCompactView,
-                onToggle: () {
+          if (!isCompactView)
+            for (var lineIndex = 0; lineIndex < emptyLineCount; lineIndex++)
+              _EmptyRuledTodoLine(
+                lineKey: lineIndex == 0
+                    ? Key('planner_empty_todo_line_${subject.id}')
+                    : null,
+                hintText: lineIndex == 0
+                    ? (tasks.isEmpty
+                        ? '+ ${subject.name} 할 일 추가 (여러 줄)'
+                        : '+ 줄 추가 (여러 줄 가능)')
+                    : null,
+                showBottomBorder: lineIndex < emptyLineCount - 1,
+                onTap: () {
                   HapticFeedback.lightImpact();
-                  onToggleTask(task.id);
-                },
-                onEdit: () => onEditTask(task),
-                onDelete: () {
-                  HapticFeedback.lightImpact();
-                  onDeleteTask(task.id);
+                  onAddTask();
                 },
               ),
         ],
       ),
     );
+  }
+}
+
+class _EmptyRuledTodoLine extends StatelessWidget {
+  const _EmptyRuledTodoLine({
+    this.lineKey,
+    this.hintText,
+    this.showBottomBorder = true,
+    required this.onTap,
+  });
+
+  final Key? lineKey;
+  final String? hintText;
+  final bool showBottomBorder;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return InkWell(
+      key: lineKey,
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(4),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 27),
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+        decoration: showBottomBorder
+            ? BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(
+                    color: palette.border.withValues(alpha: 0.48),
+                    width: 1,
+                  ),
+                ),
+              )
+            : null,
+        child: Row(
+          children: <Widget>[
+            Container(
+              width: 15,
+              height: 15,
+              decoration: BoxDecoration(
+                color: palette.surface,
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(
+                  color: palette.border.withValues(alpha: 0.85),
+                  width: 1.1,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            if (hintText != null)
+              Expanded(
+                child: Text(
+                  hintText!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.caption(context).copyWith(
+                    fontSize: 11.5,
+                    color: palette.textMuted,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RuledPaperBackgroundPainter extends CustomPainter {
+  const _RuledPaperBackgroundPainter({
+    required this.topOffset,
+    required this.lineSpacing,
+    required this.lineColor,
+  });
+
+  final double topOffset;
+  final double lineSpacing;
+  final Color lineColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.height <= topOffset + lineSpacing) return;
+    final paint = Paint()
+      ..color = lineColor
+      ..strokeWidth = 1;
+    var y = topOffset + lineSpacing;
+    while (y < size.height - 2) {
+      canvas.drawLine(Offset(6, y), Offset(size.width - 6, y), paint);
+      y += lineSpacing;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RuledPaperBackgroundPainter oldDelegate) {
+    return topOffset != oldDelegate.topOffset ||
+        lineSpacing != oldDelegate.lineSpacing ||
+        lineColor != oldDelegate.lineColor;
   }
 }
 
@@ -1640,102 +1747,114 @@ class _DailyTaskLine extends StatelessWidget {
     final palette = AppPalette.of(context);
     final checkboxSize = isCompactView ? 13.0 : 16.0;
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: <Widget>[
-        Expanded(
-          child: InkWell(
-            key: Key('toggle_daily_task_${task.id}'),
-            onTap: onToggle,
-            borderRadius: BorderRadius.circular(6),
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: 2,
-                vertical: isCompactView ? 3 : 5,
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Padding(
-                    padding: EdgeInsets.only(top: isCompactView ? 1 : 2),
-                    child: Container(
-                      width: checkboxSize,
-                      height: checkboxSize,
-                      decoration: BoxDecoration(
-                        color: task.isDone ? palette.primary : palette.surface,
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(
-                          color:
-                              task.isDone ? palette.primary : palette.textMuted,
-                          width: 1.4,
-                        ),
-                      ),
-                      child: task.isDone
-                          ? Icon(
-                              Icons.check,
-                              size: isCompactView ? 9 : 12,
-                              color: palette.onPrimary,
-                            )
-                          : null,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      task.title,
-                      maxLines: isCompactView ? 1 : 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.body(context).copyWith(
-                        fontSize: isCompactView ? 11.5 : 13.5,
-                        height: 1.35,
-                        fontWeight: FontWeight.w500,
-                        color: task.isDone
-                            ? palette.textMuted
-                            : palette.textPrimary,
-                        decoration: task.isDone
-                            ? TextDecoration.lineThrough
-                            : TextDecoration.none,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+    return Container(
+      constraints: BoxConstraints(minHeight: isCompactView ? 22 : 28),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: palette.border.withValues(alpha: 0.48),
+            width: 1,
           ),
         ),
-        if (!isCompactView)
-          PopupMenuButton<String>(
-            key: Key('daily_task_menu_${task.id}'),
-            tooltip: '할 일 메뉴',
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 26, minHeight: 28),
-            icon: Icon(
-              Icons.more_horiz,
-              size: 16,
-              color: palette.textMuted,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: <Widget>[
+          Expanded(
+            child: InkWell(
+              key: Key('toggle_daily_task_${task.id}'),
+              onTap: onToggle,
+              borderRadius: BorderRadius.circular(6),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: 2,
+                  vertical: isCompactView ? 3 : 5,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Padding(
+                      padding: EdgeInsets.only(top: isCompactView ? 1 : 2),
+                      child: Container(
+                        width: checkboxSize,
+                        height: checkboxSize,
+                        decoration: BoxDecoration(
+                          color: task.isDone ? palette.primary : palette.surface,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color: task.isDone
+                                ? palette.primary
+                                : palette.textMuted,
+                            width: 1.4,
+                          ),
+                        ),
+                        child: task.isDone
+                            ? Icon(
+                                Icons.check,
+                                size: isCompactView ? 9 : 12,
+                                color: palette.onPrimary,
+                              )
+                            : null,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        task.title,
+                        maxLines: isCompactView ? 1 : 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.body(context).copyWith(
+                          fontSize: isCompactView ? 11.5 : 13.5,
+                          height: 1.35,
+                          fontWeight: FontWeight.w500,
+                          color: task.isDone
+                              ? palette.textMuted
+                              : palette.textPrimary,
+                          decoration: task.isDone
+                              ? TextDecoration.lineThrough
+                              : TextDecoration.none,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            onSelected: (value) {
-              HapticFeedback.lightImpact();
-              if (value == 'edit') {
-                onEdit();
-              } else if (value == 'delete') {
-                onDelete();
-              }
-            },
-            itemBuilder: (_) => <PopupMenuEntry<String>>[
-              PopupMenuItem<String>(
-                key: Key('edit_daily_task_${task.id}'),
-                value: 'edit',
-                child: const Text('할 일 수정'),
-              ),
-              PopupMenuItem<String>(
-                key: Key('delete_daily_task_${task.id}'),
-                value: 'delete',
-                child: const Text('할 일 삭제'),
-              ),
-            ],
           ),
-      ],
+          if (!isCompactView)
+            PopupMenuButton<String>(
+              key: Key('daily_task_menu_${task.id}'),
+              tooltip: '할 일 메뉴',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 26, minHeight: 28),
+              icon: Icon(
+                Icons.more_horiz,
+                size: 16,
+                color: palette.textMuted,
+              ),
+              onSelected: (value) {
+                HapticFeedback.lightImpact();
+                if (value == 'edit') {
+                  onEdit();
+                } else if (value == 'delete') {
+                  onDelete();
+                }
+              },
+              itemBuilder: (_) => <PopupMenuEntry<String>>[
+                PopupMenuItem<String>(
+                  key: Key('edit_daily_task_${task.id}'),
+                  value: 'edit',
+                  child: const Text('할 일 수정'),
+                ),
+                PopupMenuItem<String>(
+                  key: Key('delete_daily_task_${task.id}'),
+                  value: 'delete',
+                  child: const Text('할 일 삭제'),
+                ),
+              ],
+            ),
+        ],
+      ),
     );
   }
 }

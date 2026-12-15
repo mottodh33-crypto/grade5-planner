@@ -10,6 +10,7 @@ import '../models/study_log_entry.dart';
 import '../models/study_subject.dart';
 import '../models/university_gpa.dart';
 import '../models/weekly_timetable.dart';
+import '../theme/app_colors.dart';
 
 /// 기기 내 로컬 저장소(SharedPreferences) 전용 플래너·성적·공부 기록 저장소.
 class PlannerStorage {
@@ -28,6 +29,7 @@ class PlannerStorage {
   static const String dailyPlannerPagesKey = 'daily_planner_pages_v1';
   static const String csatSettingsKey = 'csat_settings_v1';
   static const String themeModeKey = 'theme_mode_v1';
+  static const String themeModeV2Key = 'theme_mode_v2';
   static const String universityGpaKey = 'university_gpa_v1';
   static const String weeklyTimetableKey = 'weekly_timetable_v1';
   static const String dailyGoalMinutesKey = 'daily_focus_goal_minutes_v1';
@@ -289,15 +291,29 @@ class PlannerStorage {
     await prefs.setString(csatSettingsKey, jsonEncode(settings.toJson()));
   }
 
-  /// 기본값은 다크 모드(true)이며, 사용자가 변경한 테마를 로컬에 저장한다.
-  Future<bool> loadIsDarkMode() async {
+  /// 기본값은 내츄럴 모드(AppThemeMode.natural)이며, 사용자가 변경한 테마를 로컬에 저장한다.
+  Future<AppThemeMode> loadAppThemeMode() async {
     final prefs = await _prefs();
-    return prefs.getBool(themeModeKey) ?? true;
+    final raw = prefs.getString(themeModeV2Key);
+    if (raw != null && raw.isNotEmpty) {
+      return AppThemeModeX.fromStorage(raw);
+    }
+    return AppThemeMode.natural;
+  }
+
+  Future<void> saveAppThemeMode(AppThemeMode mode) async {
+    final prefs = await _prefs();
+    await prefs.setString(themeModeV2Key, mode.storageValue);
+  }
+
+  /// 하위 호환용 다크 여부 조회/저장.
+  Future<bool> loadIsDarkMode() async {
+    final mode = await loadAppThemeMode();
+    return mode == AppThemeMode.dark;
   }
 
   Future<void> saveIsDarkMode(bool isDark) async {
-    final prefs = await _prefs();
-    await prefs.setBool(themeModeKey, isDark);
+    await saveAppThemeMode(isDark ? AppThemeMode.dark : AppThemeMode.light);
   }
 
   Future<UniversityGpaData> loadUniversityGpa() async {

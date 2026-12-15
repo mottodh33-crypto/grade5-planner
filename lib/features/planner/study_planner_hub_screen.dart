@@ -10,6 +10,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/segmented_pill_bar.dart';
+import '../../widgets/theme_mode_button.dart';
 import 'widgets/daily_quote_sheet.dart';
 import 'widgets/daily_study_sheet_card.dart';
 import 'widgets/daily_task_sheet.dart';
@@ -43,7 +44,7 @@ class StudyPlannerHubScreen extends StatefulWidget {
     required this.dailyFocusSeconds,
     this.weekStartOnMonday = false,
     this.onToggleWeekStartOnMonday,
-    this.isDarkMode = true,
+    this.themeMode = AppThemeMode.natural,
     this.onToggleThemeMode,
     required this.isLoading,
     required this.onSaveExamInfo,
@@ -58,6 +59,7 @@ class StudyPlannerHubScreen extends StatefulWidget {
     required this.onJumpToday,
     required this.onSaveDailyQuote,
     required this.onAddDailyTask,
+    this.onAddDailyTasks,
     required this.onUpdateDailyTask,
     required this.onToggleDailyTask,
     required this.onDeleteDailyTask,
@@ -77,7 +79,7 @@ class StudyPlannerHubScreen extends StatefulWidget {
   final Map<String, int> dailyFocusSeconds;
   final bool weekStartOnMonday;
   final ValueChanged<bool>? onToggleWeekStartOnMonday;
-  final bool isDarkMode;
+  final AppThemeMode themeMode;
   final VoidCallback? onToggleThemeMode;
   final bool isLoading;
   final Future<void> Function(ExamInfo info) onSaveExamInfo;
@@ -92,6 +94,7 @@ class StudyPlannerHubScreen extends StatefulWidget {
   final VoidCallback onJumpToday;
   final Future<void> Function(String quote) onSaveDailyQuote;
   final Future<void> Function(DailyTaskItem task) onAddDailyTask;
+  final Future<void> Function(List<DailyTaskItem> tasks)? onAddDailyTasks;
   final Future<void> Function(DailyTaskItem task) onUpdateDailyTask;
   final Future<void> Function(String taskId) onToggleDailyTask;
   final Future<void> Function(String taskId) onDeleteDailyTask;
@@ -203,13 +206,19 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
     BuildContext context, {
     String? initialSubjectId,
   }) async {
-    final createdTask = await showDailyTaskSheet(
+    final createdTasks = await showDailyTasksAddSheet(
       context,
       subjects: widget.activeSession.subjects,
       initialSubjectId: initialSubjectId,
     );
-    if (createdTask == null) return;
-    await widget.onAddDailyTask(createdTask);
+    if (createdTasks == null || createdTasks.isEmpty) return;
+    if (widget.onAddDailyTasks != null) {
+      await widget.onAddDailyTasks!(createdTasks);
+      return;
+    }
+    for (final task in createdTasks) {
+      await widget.onAddDailyTask(task);
+    }
   }
 
   Future<void> _editDailyTask(
@@ -405,49 +414,12 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                 ],
                                 if (widget.onToggleThemeMode != null) ...<Widget>[
                                   const SizedBox(width: 6),
-                                  Tooltip(
-                                    message: widget.isDarkMode
-                                        ? '라이트 모드로 전환'
-                                        : '다크 모드로 전환',
-                                    child: Material(
-                                      color: palette.surfaceElevated,
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadius.pill,
-                                      ),
-                                      child: InkWell(
-                                        key: const Key(
-                                          'planner_toggle_theme_button',
-                                        ),
-                                        onTap: () {
-                                          HapticFeedback.lightImpact();
-                                          widget.onToggleThemeMode?.call();
-                                        },
-                                        borderRadius: BorderRadius.circular(
-                                          AppRadius.pill,
-                                        ),
-                                        child: Container(
-                                          width: 34,
-                                          height: 34,
-                                          decoration: BoxDecoration(
-                                            borderRadius: BorderRadius.circular(
-                                              AppRadius.pill,
-                                            ),
-                                            border: Border.all(
-                                              color: palette.border,
-                                              width: 1,
-                                            ),
-                                          ),
-                                          alignment: Alignment.center,
-                                          child: Icon(
-                                            widget.isDarkMode
-                                                ? Icons.light_mode_outlined
-                                                : Icons.dark_mode_outlined,
-                                            size: 17,
-                                            color: palette.textPrimary,
-                                          ),
-                                        ),
-                                      ),
+                                  ThemeModeButton(
+                                    buttonKey: const Key(
+                                      'planner_toggle_theme_button',
                                     ),
+                                    themeMode: widget.themeMode,
+                                    onPressed: widget.onToggleThemeMode!,
                                   ),
                                 ],
                               ],

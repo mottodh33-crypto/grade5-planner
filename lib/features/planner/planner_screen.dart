@@ -10,6 +10,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
 import '../../theme/app_tokens.dart';
 import '../../utils/focus_time_formatter.dart';
+import '../../widgets/theme_mode_button.dart';
 import '../focus/focus_timer_screen.dart';
 import 'widgets/delete_confirm_dialog.dart';
 import 'widgets/exam_info_sheet.dart';
@@ -30,7 +31,7 @@ class PlannerScreen extends StatefulWidget {
     this.clock,
     required this.dndService,
     required this.autoDndEnabled,
-    this.isDarkMode = true,
+    this.themeMode = AppThemeMode.natural,
     this.onToggleThemeMode,
     required this.isLoading,
     required this.onSaveExamInfo,
@@ -57,7 +58,7 @@ class PlannerScreen extends StatefulWidget {
   final DateTime Function()? clock;
   final DndService dndService;
   final bool autoDndEnabled;
-  final bool isDarkMode;
+  final AppThemeMode themeMode;
   final VoidCallback? onToggleThemeMode;
   final bool isLoading;
   final Future<void> Function(ExamInfo info) onSaveExamInfo;
@@ -325,7 +326,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                       _YptTopBar(
                         examInfo: examInfo,
                         dateText: dateText,
-                        isDarkMode: widget.isDarkMode,
+                        themeMode: widget.themeMode,
                         onEditExam: () => _editExamInfo(context),
                         onPrevDate: () {
                           HapticFeedback.lightImpact();
@@ -421,7 +422,7 @@ class _YptTopBar extends StatelessWidget {
   const _YptTopBar({
     required this.examInfo,
     required this.dateText,
-    required this.isDarkMode,
+    required this.themeMode,
     required this.onEditExam,
     required this.onPrevDate,
     required this.onPickDate,
@@ -431,7 +432,7 @@ class _YptTopBar extends StatelessWidget {
 
   final ExamInfo examInfo;
   final String dateText;
-  final bool isDarkMode;
+  final AppThemeMode themeMode;
   final VoidCallback onEditExam;
   final VoidCallback onPrevDate;
   final VoidCallback onPickDate;
@@ -538,36 +539,10 @@ class _YptTopBar extends StatelessWidget {
         ),
         const SizedBox(width: 6),
         if (onToggleTheme != null)
-          Tooltip(
-            message: isDarkMode ? '라이트 모드로 전환' : '다크 모드로 전환',
-            child: Material(
-              color: palette.surfaceElevated,
-              borderRadius: BorderRadius.circular(AppRadius.pill),
-              child: InkWell(
-                key: const Key('toggle_theme_button'),
-                onTap: () {
-                  HapticFeedback.lightImpact();
-                  onToggleTheme?.call();
-                },
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-                child: Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                    border: Border.all(color: palette.border, width: 1),
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(
-                    isDarkMode
-                        ? Icons.light_mode_outlined
-                        : Icons.dark_mode_outlined,
-                    size: 17,
-                    color: palette.textPrimary,
-                  ),
-                ),
-              ),
-            ),
+          ThemeModeButton(
+            buttonKey: const Key('toggle_theme_button'),
+            themeMode: themeMode,
+            onPressed: onToggleTheme!,
           ),
       ],
     );

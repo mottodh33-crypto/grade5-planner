@@ -12,6 +12,7 @@ import '../../utils/focus_time_formatter.dart';
 import '../../widgets/flat_card.dart';
 import '../../widgets/progress_bar.dart';
 import '../../widgets/segmented_pill_bar.dart';
+import '../../widgets/theme_mode_button.dart';
 import 'csat_timer_screen.dart';
 
 enum _ExamTimerMode {
@@ -30,7 +31,7 @@ class CsatModeScreen extends StatefulWidget {
     this.clock,
     this.initialManualMode = false,
     this.embeddedInTab = false,
-    this.isDarkMode = true,
+    this.themeMode = AppThemeMode.natural,
     this.onToggleThemeMode,
   });
 
@@ -42,7 +43,7 @@ class CsatModeScreen extends StatefulWidget {
   final DateTime Function()? clock;
   final bool initialManualMode;
   final bool embeddedInTab;
-  final bool isDarkMode;
+  final AppThemeMode themeMode;
   final VoidCallback? onToggleThemeMode;
 
   @override
@@ -397,19 +398,14 @@ class _CsatModeScreenState extends State<CsatModeScreen>
         ),
         actions: <Widget>[
           if (widget.embeddedInTab && widget.onToggleThemeMode != null)
-            IconButton(
-              key: const Key('exam_tab_toggle_theme_button'),
-              onPressed: () {
-                HapticFeedback.lightImpact();
-                widget.onToggleThemeMode?.call();
-              },
-              tooltip: widget.isDarkMode ? '라이트 모드로 전환' : '다크 모드로 전환',
-              icon: Icon(
-                widget.isDarkMode
-                    ? Icons.light_mode_outlined
-                    : Icons.dark_mode_outlined,
-                size: 20,
-                color: palette.textSecondary,
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: Center(
+                child: ThemeModeButton(
+                  buttonKey: const Key('exam_tab_toggle_theme_button'),
+                  themeMode: widget.themeMode,
+                  onPressed: widget.onToggleThemeMode!,
+                ),
               ),
             ),
         ],
@@ -739,7 +735,7 @@ class _CsatModeScreenState extends State<CsatModeScreen>
   }
 }
 
-class _ExamPresetSelectorCard extends StatelessWidget {
+class _ExamPresetSelectorCard extends StatefulWidget {
   const _ExamPresetSelectorCard({
     required this.activePreset,
     required this.quickPresets,
@@ -751,6 +747,19 @@ class _ExamPresetSelectorCard extends StatelessWidget {
   final List<ExamPreset> quickPresets;
   final ValueChanged<String> onSelectPreset;
   final VoidCallback onOpenPicker;
+
+  @override
+  State<_ExamPresetSelectorCard> createState() =>
+      _ExamPresetSelectorCardState();
+}
+
+class _ExamPresetSelectorCardState extends State<_ExamPresetSelectorCard> {
+  bool _isExpanded = false;
+
+  void _toggleExpanded() {
+    HapticFeedback.lightImpact();
+    setState(() => _isExpanded = !_isExpanded);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -767,7 +776,7 @@ class _ExamPresetSelectorCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                      activePreset.category.label,
+                      widget.activePreset.category.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.caption(context).copyWith(
@@ -788,7 +797,7 @@ class _ExamPresetSelectorCard extends StatelessWidget {
               const SizedBox(width: AppSpacing.elementGap),
               OutlinedButton(
                 key: const Key('open_exam_preset_picker_button'),
-                onPressed: onOpenPicker,
+                onPressed: widget.onOpenPicker,
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(0, 40),
                   padding: const EdgeInsets.symmetric(
@@ -801,29 +810,115 @@ class _ExamPresetSelectorCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.elementGap),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: <Widget>[
-                for (var i = 0; i < quickPresets.length; i++) ...<Widget>[
-                  if (i > 0) const SizedBox(width: 8),
-                  _PresetChip(
-                    key: Key('quick_exam_chip_${quickPresets[i].id}'),
-                    label: quickPresets[i].name,
-                    selected: quickPresets[i].id == activePreset.id,
-                    onTap: () => onSelectPreset(quickPresets[i].id),
-                  ),
-                ],
-                const SizedBox(width: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: <Widget>[
+              for (final preset in widget.quickPresets)
                 _PresetChip(
-                  key: const Key('quick_exam_all_chip'),
-                  label: '전체 26종 +',
-                  selected: false,
-                  onTap: onOpenPicker,
+                  key: Key('quick_exam_chip_${preset.id}'),
+                  label: preset.name,
+                  selected: preset.id == widget.activePreset.id,
+                  onTap: () => widget.onSelectPreset(preset.id),
                 ),
-              ],
-            ),
+              Material(
+                color: _isExpanded
+                    ? palette.primaryTint
+                    : palette.background,
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const Key('quick_exam_all_chip'),
+                  onTap: _toggleExpanded,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      border: Border.all(
+                        color: _isExpanded ? palette.primary : palette.border,
+                        width: 1,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          _isExpanded ? '접기' : '전체 26종 펼치기',
+                          style: AppTextStyles.caption(context).copyWith(
+                            color: _isExpanded
+                                ? palette.primary
+                                : palette.textBody,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        Icon(
+                          _isExpanded
+                              ? Icons.keyboard_arrow_up_rounded
+                              : Icons.keyboard_arrow_down_rounded,
+                          size: 16,
+                          color: _isExpanded
+                              ? palette.primary
+                              : palette.textSecondary,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
+          if (_isExpanded) ...<Widget>[
+            const SizedBox(height: AppSpacing.elementGap),
+            Container(
+              key: const Key('csat_inline_all_exams_panel'),
+              width: double.infinity,
+              padding: const EdgeInsets.only(top: AppSpacing.elementGap),
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: palette.border, width: 1),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  for (final group in ExamCategoryGroup.values) ...<Widget>[
+                    Text(
+                      group.label,
+                      style: AppTextStyles.caption(context).copyWith(
+                        color: palette.textSecondary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: <Widget>[
+                        for (final preset in allExamPresets
+                            .where((p) => p.category == group))
+                          _PresetChip(
+                            key: Key('inline_exam_chip_${preset.id}'),
+                            label: preset.name,
+                            selected: preset.id == widget.activePreset.id,
+                            onTap: () {
+                              widget.onSelectPreset(preset.id);
+                              setState(() => _isExpanded = false);
+                            },
+                          ),
+                      ],
+                    ),
+                    if (group != ExamCategoryGroup.values.last)
+                      const SizedBox(height: AppSpacing.elementGap),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

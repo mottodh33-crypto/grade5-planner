@@ -6,6 +6,7 @@ import 'data/planner_storage.dart';
 import 'services/ad_service.dart';
 import 'services/dnd_service.dart';
 import 'services/timetable_image_picker.dart';
+import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
 import 'widgets/app_shell.dart';
 
@@ -15,7 +16,7 @@ Future<void> main() async {
   runApp(const Grade5PlannerApp());
 }
 
-/// 모두의 시험 루트 위젯 (다크 모드 기본 · 라이트 모드 전환 지원).
+/// 모두의 시험 루트 위젯 (내츄럴 기본 · 화이트 · 블랙 3종 테마 전환 지원).
 class Grade5PlannerApp extends StatefulWidget {
   const Grade5PlannerApp({
     super.key,
@@ -24,6 +25,7 @@ class Grade5PlannerApp extends StatefulWidget {
     this.clock,
     this.dndService,
     this.timetableImagePicker,
+    this.initialThemeMode,
     this.initialIsDarkMode,
   });
 
@@ -32,6 +34,7 @@ class Grade5PlannerApp extends StatefulWidget {
   final DateTime Function()? clock;
   final DndService? dndService;
   final TimetableImagePicker? timetableImagePicker;
+  final AppThemeMode? initialThemeMode;
   final bool? initialIsDarkMode;
 
   @override
@@ -40,30 +43,35 @@ class Grade5PlannerApp extends StatefulWidget {
 
 class _Grade5PlannerAppState extends State<Grade5PlannerApp> {
   late PlannerStorage _storage;
-  late bool _isDarkMode;
+  late AppThemeMode _themeMode;
 
   @override
   void initState() {
     super.initState();
     _storage = widget.storage ?? PlannerStorage();
-    _isDarkMode = widget.initialIsDarkMode ?? true;
-    if (widget.initialIsDarkMode == null) {
+    if (widget.initialThemeMode != null) {
+      _themeMode = widget.initialThemeMode!;
+    } else if (widget.initialIsDarkMode != null) {
+      _themeMode =
+          widget.initialIsDarkMode! ? AppThemeMode.dark : AppThemeMode.light;
+    } else {
+      _themeMode = AppThemeMode.natural;
       unawaited(_loadThemeMode());
     }
   }
 
   Future<void> _loadThemeMode() async {
-    final isDark = await _storage.loadIsDarkMode();
+    final loaded = await _storage.loadAppThemeMode();
     if (!mounted) return;
-    if (isDark != _isDarkMode) {
-      setState(() => _isDarkMode = isDark);
+    if (loaded != _themeMode) {
+      setState(() => _themeMode = loaded);
     }
   }
 
   Future<void> _toggleThemeMode() async {
-    final next = !_isDarkMode;
-    setState(() => _isDarkMode = next);
-    await _storage.saveIsDarkMode(next);
+    final next = _themeMode.next;
+    setState(() => _themeMode = next);
+    await _storage.saveAppThemeMode(next);
   }
 
   @override
@@ -71,9 +79,7 @@ class _Grade5PlannerAppState extends State<Grade5PlannerApp> {
     return MaterialApp(
       title: '모두의 시험',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      darkTheme: AppTheme.dark,
-      themeMode: _isDarkMode ? ThemeMode.dark : ThemeMode.light,
+      theme: AppTheme.fromMode(_themeMode),
       locale: const Locale('ko', 'KR'),
       supportedLocales: const <Locale>[
         Locale('ko', 'KR'),
@@ -86,7 +92,7 @@ class _Grade5PlannerAppState extends State<Grade5PlannerApp> {
         clock: widget.clock,
         dndService: widget.dndService,
         timetableImagePicker: widget.timetableImagePicker,
-        isDarkMode: _isDarkMode,
+        themeMode: _themeMode,
         onToggleThemeMode: _toggleThemeMode,
       ),
     );

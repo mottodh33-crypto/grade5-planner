@@ -35,7 +35,7 @@ class AppShell extends StatefulWidget {
     this.clock,
     this.dndService,
     this.timetableImagePicker,
-    this.isDarkMode = true,
+    this.themeMode = AppThemeMode.natural,
     this.onToggleThemeMode,
   });
 
@@ -44,7 +44,7 @@ class AppShell extends StatefulWidget {
   final DateTime Function()? clock;
   final DndService? dndService;
   final TimetableImagePicker? timetableImagePicker;
-  final bool isDarkMode;
+  final AppThemeMode themeMode;
   final VoidCallback? onToggleThemeMode;
 
   @override
@@ -126,7 +126,7 @@ class _AppShellState extends State<AppShell> {
   @override
   void didUpdateWidget(covariant AppShell oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.isDarkMode != oldWidget.isDarkMode) {
+    if (widget.themeMode != oldWidget.themeMode) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           _stateVersion.value++;
@@ -422,6 +422,13 @@ class _AppShellState extends State<AppShell> {
     await _saveDailyPage(currentPage.copyWith(tasks: nextTasks));
   }
 
+  Future<void> _addDailyTasks(List<DailyTaskItem> tasks) async {
+    if (tasks.isEmpty) return;
+    final currentPage = _selectedDailyPage;
+    final nextTasks = <DailyTaskItem>[...currentPage.tasks, ...tasks];
+    await _saveDailyPage(currentPage.copyWith(tasks: nextTasks));
+  }
+
   Future<void> _toggleDailyTask(String taskId) async {
     final currentPage = _selectedDailyPage;
     final nextTasks = currentPage.tasks
@@ -534,7 +541,7 @@ class _AppShellState extends State<AppShell> {
             onUpdateSubject: _updateSubject,
             universityGpa: _universityGpa,
             onUpdateUniversityGpa: _updateUniversityGpa,
-            isDarkMode: widget.isDarkMode,
+            themeMode: widget.themeMode,
             onToggleThemeMode: widget.onToggleThemeMode,
             initialUniversityMode: universityMode,
           ),
@@ -556,7 +563,7 @@ class _AppShellState extends State<AppShell> {
           clock: widget.clock,
           dndService: _dndService,
           autoDndEnabled: _csatSettings.autoDndEnabled,
-          isDarkMode: widget.isDarkMode,
+          themeMode: widget.themeMode,
           onToggleThemeMode: widget.onToggleThemeMode,
           isLoading: _isLoading,
           onSaveExamInfo: _saveExamInfo,
@@ -579,7 +586,7 @@ class _AppShellState extends State<AppShell> {
           dndService: _dndService,
           clock: widget.clock,
           embeddedInTab: true,
-          isDarkMode: widget.isDarkMode,
+          themeMode: widget.themeMode,
           onToggleThemeMode: widget.onToggleThemeMode,
           onUpdateSettings: _updateCsatSettings,
           onSaveCsatSession: _recordCsatSession,
@@ -599,7 +606,7 @@ class _AppShellState extends State<AppShell> {
           dailyFocusSeconds: _dailyFocusSeconds,
           weekStartOnMonday: _weekStartOnMonday,
           onToggleWeekStartOnMonday: _updateWeekStartOnMonday,
-          isDarkMode: widget.isDarkMode,
+          themeMode: widget.themeMode,
           onToggleThemeMode: widget.onToggleThemeMode,
           isLoading: _isLoading,
           onSaveExamInfo: _saveExamInfo,
@@ -614,6 +621,7 @@ class _AppShellState extends State<AppShell> {
           onJumpToday: _jumpToToday,
           onSaveDailyQuote: _saveDailyQuote,
           onAddDailyTask: _addDailyTask,
+          onAddDailyTasks: _addDailyTasks,
           onUpdateDailyTask: _updateDailyTask,
           onToggleDailyTask: _toggleDailyTask,
           onDeleteDailyTask: _deleteDailyTask,
@@ -642,7 +650,7 @@ class _AppShellState extends State<AppShell> {
                       sessions: _sessions,
                       universityGpa: _universityGpa,
                       onOpenCalculator: _openCalculatorScreen,
-                      isDarkMode: widget.isDarkMode,
+                      themeMode: widget.themeMode,
                       onToggleThemeMode: widget.onToggleThemeMode,
                     ),
                   ],

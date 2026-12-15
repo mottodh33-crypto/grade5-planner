@@ -1,8 +1,64 @@
 import 'package:material_ui/material_ui.dart';
 
-/// 다크/라이트 공용 시맨틱 컬러 팔레트.
+/// 앱 전체 테마 모드 (따뜻한 내츄럴 기본 · 화이트 · 블랙).
+enum AppThemeMode {
+  natural,
+  light,
+  dark,
+}
+
+extension AppThemeModeX on AppThemeMode {
+  String get label {
+    switch (this) {
+      case AppThemeMode.natural:
+        return '내츄럴';
+      case AppThemeMode.light:
+        return '화이트';
+      case AppThemeMode.dark:
+        return '블랙';
+    }
+  }
+
+  String get storageValue => name;
+
+  AppThemeMode get next {
+    switch (this) {
+      case AppThemeMode.natural:
+        return AppThemeMode.light;
+      case AppThemeMode.light:
+        return AppThemeMode.dark;
+      case AppThemeMode.dark:
+        return AppThemeMode.natural;
+    }
+  }
+
+  String get switchTooltip => '${next.label} 모드로 전환';
+
+  Color get previewSwatch {
+    switch (this) {
+      case AppThemeMode.natural:
+        return const Color(0xFFE7C7AD);
+      case AppThemeMode.light:
+        return const Color(0xFFFFFFFF);
+      case AppThemeMode.dark:
+        return const Color(0xFF141518);
+    }
+  }
+
+  static AppThemeMode fromStorage(String? value) {
+    for (final mode in AppThemeMode.values) {
+      if (mode.name == value) {
+        return mode;
+      }
+    }
+    return AppThemeMode.natural;
+  }
+}
+
+/// 내츄럴(기본)/화이트/블랙 공용 시맨틱 컬러 팔레트.
 class AppPalette extends ThemeExtension<AppPalette> {
   const AppPalette({
+    this.mode = AppThemeMode.natural,
     required this.background,
     required this.surface,
     required this.surfaceElevated,
@@ -16,6 +72,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     required this.textMuted,
   });
 
+  final AppThemeMode mode;
   final Color background;
   final Color surface;
   final Color surfaceElevated;
@@ -28,8 +85,29 @@ class AppPalette extends ThemeExtension<AppPalette> {
   final Color textSecondary;
   final Color textMuted;
 
-  /// 에브리타임(에타) 감성 고대비 OLED 다크 팔레트 (기본 테마).
+  bool get isNatural => mode == AppThemeMode.natural;
+  bool get isLight => mode == AppThemeMode.light;
+  bool get isDark => mode == AppThemeMode.dark;
+
+  /// 따뜻한 피치·샌드 종이 & 에스프레소 잉크 감성의 내츄럴 팔레트 (기본 테마).
+  static const AppPalette natural = AppPalette(
+    mode: AppThemeMode.natural,
+    background: Color(0xFFE7C7AD),
+    surface: Color(0xFFF5E6D8),
+    surfaceElevated: Color(0xFFEDD5C0),
+    border: Color(0xFFC5A287),
+    primary: Color(0xFF2B211B),
+    primaryTint: Color(0x1A2B211B),
+    onPrimary: Color(0xFFFAF3EB),
+    textPrimary: Color(0xFF1F1814),
+    textBody: Color(0xFF3E3028),
+    textSecondary: Color(0xFF6B5648),
+    textMuted: Color(0xFF937B6A),
+  );
+
+  /// 에브리타임(에타) 감성 고대비 OLED 블랙 팔레트.
   static const AppPalette dark = AppPalette(
+    mode: AppThemeMode.dark,
     background: Color(0xFF000000),
     surface: Color(0xFF141518),
     surfaceElevated: Color(0xFF1D1F24),
@@ -45,6 +123,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
 
   /// 기존 DESIGN.md 기준 밝은 화이트 · 코발트 블루 팔레트.
   static const AppPalette light = AppPalette(
+    mode: AppThemeMode.light,
     background: Color(0xFFF4F6F9),
     surface: Color(0xFFFFFFFF),
     surfaceElevated: Color(0xFFF4F6F9),
@@ -59,11 +138,12 @@ class AppPalette extends ThemeExtension<AppPalette> {
   );
 
   static AppPalette of(BuildContext context) {
-    return Theme.of(context).extension<AppPalette>() ?? dark;
+    return Theme.of(context).extension<AppPalette>() ?? natural;
   }
 
   @override
   AppPalette copyWith({
+    AppThemeMode? mode,
     Color? background,
     Color? surface,
     Color? surfaceElevated,
@@ -77,6 +157,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     Color? textMuted,
   }) {
     return AppPalette(
+      mode: mode ?? this.mode,
       background: background ?? this.background,
       surface: surface ?? this.surface,
       surfaceElevated: surfaceElevated ?? this.surfaceElevated,
@@ -97,6 +178,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
       return this;
     }
     return AppPalette(
+      mode: t < 0.5 ? mode : other.mode,
       background: Color.lerp(background, other.background, t) ?? background,
       surface: Color.lerp(surface, other.surface, t) ?? surface,
       surfaceElevated:

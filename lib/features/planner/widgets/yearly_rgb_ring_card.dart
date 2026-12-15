@@ -12,7 +12,41 @@ import '../../../theme/app_tokens.dart';
 import '../../../utils/yearly_rgb_palette.dart';
 import '../../../widgets/flat_card.dart';
 
-/// 365(또는 366)일 전체를 중복 없는 360° RGB 스펙트럼 조각으로 그리는 원형 차트 페인터.
+Color _editorialInk(AppPalette palette) {
+  if (palette.isDark) {
+    return palette.textSecondary.withValues(alpha: 0.72);
+  }
+  return const Color(0xFF1F1814).withValues(
+    alpha: palette.isNatural ? 0.78 : 0.35,
+  );
+}
+
+Color _pastelMixColorFor(AppPalette palette) {
+  if (palette.isDark) {
+    return const Color(0xFFFFFFFF);
+  }
+  if (palette.isNatural) {
+    return const Color(0xFFFAF1E6);
+  }
+  return const Color(0xFFFFFFFF);
+}
+
+double _pastelMixAmountFor(AppPalette palette) {
+  if (palette.isDark) return 0.14;
+  if (palette.isNatural) return 0.34;
+  return 0.28;
+}
+
+Color _harmonizeDayColor(Color raw, AppPalette palette) {
+  return Color.lerp(
+        raw,
+        _pastelMixColorFor(palette),
+        _pastelMixAmountFor(palette),
+      ) ??
+      raw;
+}
+
+/// 365(또는 366)일 전체를 중복 없는 360° RGB 스펙트럼 비즈/세그먼트로 그리는 원형 차트 페인터.
 class YearlyRgbWheelPainter extends CustomPainter {
   const YearlyRgbWheelPainter({
     required this.totalDays,
@@ -20,9 +54,12 @@ class YearlyRgbWheelPainter extends CustomPainter {
     required this.trackColor,
     required this.tickColor,
     required this.selectedDotColor,
+    this.inkBorderColor,
+    this.pastelMixColor,
+    this.pastelMixAmount = 0.0,
     this.year,
     this.inspectedDayOfYear,
-    this.ringWidth = 22,
+    this.ringWidth = 11.5,
     this.showQuarterTicks = true,
     this.showMonthLabels = false,
   });
@@ -32,52 +69,67 @@ class YearlyRgbWheelPainter extends CustomPainter {
   final Color trackColor;
   final Color tickColor;
   final Color selectedDotColor;
+  final Color? inkBorderColor;
+  final Color? pastelMixColor;
+  final double pastelMixAmount;
   final int? year;
   final int? inspectedDayOfYear;
   final double ringWidth;
   final bool showQuarterTicks;
   final bool showMonthLabels;
 
+  Color _resolveDayColor(int day, int safeTotal) {
+    final raw = uniqueRgbColorForDayOfYear(day, totalDays: safeTotal);
+    if (pastelMixColor == null || pastelMixAmount <= 0) {
+      return raw;
+    }
+    return Color.lerp(raw, pastelMixColor, pastelMixAmount) ?? raw;
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final safeTotal = totalDays < 1 ? 365 : totalDays;
     final center = Offset(size.width / 2, size.height / 2);
-    final outerMargin = inspectedDayOfYear != null ? 5.0 : 2.0;
+    final outerMargin = inspectedDayOfYear != null ? 6.0 : 2.5;
     final radius = math.max(
       1.0,
       math.min(size.width, size.height) / 2 - ringWidth / 2 - outerMargin,
     );
-    final innerR = radius - ringWidth / 2;
+    final innerR = math.max(1.0, radius - ringWidth / 2);
     final outerR = radius + ringWidth / 2;
     final unitSweep = (2 * math.pi) / safeTotal;
+    final rect = Rect.fromCircle(center: center, radius: radius);
 
     if (showMonthLabels) {
-      final segPaint = Paint()
+      final resolvedInk = inkBorderColor ?? tickColor.withValues(alpha: 0.6);
+
+      // 1) 전체 미기록 트랙 원형 링
+      final trackPaint = Paint()
+        ..color = trackColor
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.25
+        ..strokeWidth = ringWidth
         ..strokeCap = StrokeCap.butt;
+      canvas.drawCircle(center, radius, trackPaint);
 
-      // 1) 미기록 날짜 방사형 눈금
-      segPaint.color = trackColor;
-      for (var day = 1; day <= safeTotal; day++) {
-        if (recordedDays.contains(day)) continue;
-        final angle = -math.pi / 2 + ((day - 0.5) * unitSweep);
-        final p1 = Offset(
-          center.dx + math.cos(angle) * innerR,
-          center.dy + math.sin(angle) * innerR,
-        );
-        final p2 = Offset(
-          center.dx + math.cos(angle) * outerR,
-          center.dy + math.sin(angle) * outerR,
-        );
-        canvas.drawLine(p1, p2, segPaint);
-      }
-
-      // 2) 기록된 날짜 고유 RGB 방사형 눈금
+      // 2) 기록된 날짜 고유 파스텔 RGB 세그먼트
+      final drawSweep = safeTotal <= 1 ? 2 * math.pi : unitSweep + 0.002;
+      final arcPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = ringWidth
+        ..strokeCap = StrokeCap.butt;
       for (final day in recordedDays) {
         if (day < 1 || day > safeTotal) continue;
-        final angle = -math.pi / 2 + ((day - 0.5) * unitSweep);
-        segPaint.color = uniqueRgbColorForDayOfYear(day, totalDays: safeTotal);
+        final startAngle = -math.pi / 2 + ((day - 1) * unitSweep);
+        arcPaint.color = _resolveDayColor(day, safeTotal);
+        canvas.drawArc(rect, startAngle, drawSweep, false, arcPaint);
+      }
+
+      // 3) 날짜별 미세 비즈 구분선 + 내·외곽 1px 잉크 원 테두리
+      final beadDividerPaint = Paint()
+        ..color = resolvedInk.withValues(alpha: 0.42)
+        ..strokeWidth = 0.55;
+      for (var day = 0; day < safeTotal; day++) {
+        final angle = -math.pi / 2 + (day * unitSweep);
         final p1 = Offset(
           center.dx + math.cos(angle) * innerR,
           center.dy + math.sin(angle) * innerR,
@@ -86,15 +138,22 @@ class YearlyRgbWheelPainter extends CustomPainter {
           center.dx + math.cos(angle) * outerR,
           center.dy + math.sin(angle) * outerR,
         );
-        canvas.drawLine(p1, p2, segPaint);
+        canvas.drawLine(p1, p2, beadDividerPaint);
       }
 
-      // 3) 1월~12월 경계 눈금 및 안쪽 숫자 표기
+      final borderCirclePaint = Paint()
+        ..color = resolvedInk.withValues(alpha: 0.85)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.95;
+      canvas.drawCircle(center, innerR, borderCirclePaint);
+      canvas.drawCircle(center, outerR, borderCirclePaint);
+
+      // 4) 1월~12월 안쪽 월 레이블 & 얇은 월 구분 눈금
       final targetYear = year ?? DateTime.now().year;
-      final dividerPaint = Paint()
-        ..color = tickColor.withValues(alpha: 0.45)
-        ..strokeWidth = 1.1;
-      final labelR = math.max(10.0, innerR - 13.0);
+      final monthTickPaint = Paint()
+        ..color = resolvedInk.withValues(alpha: 0.7)
+        ..strokeWidth = 0.9;
+      final labelR = math.max(10.0, innerR - 15.0);
 
       for (var month = 1; month <= 12; month++) {
         final startDay0 = dayOfYear(DateTime(targetYear, month, 1)) - 1;
@@ -104,14 +163,14 @@ class YearlyRgbWheelPainter extends CustomPainter {
 
         final dividerAngle = -math.pi / 2 + (startDay0 * unitSweep);
         final d1 = Offset(
-          center.dx + math.cos(dividerAngle) * (innerR - 2.0),
-          center.dy + math.sin(dividerAngle) * (innerR - 2.0),
+          center.dx + math.cos(dividerAngle) * (innerR - 3.0),
+          center.dy + math.sin(dividerAngle) * (innerR - 3.0),
         );
         final d2 = Offset(
-          center.dx + math.cos(dividerAngle) * (outerR + 2.0),
-          center.dy + math.sin(dividerAngle) * (outerR + 2.0),
+          center.dx + math.cos(dividerAngle) * outerR,
+          center.dy + math.sin(dividerAngle) * outerR,
         );
-        canvas.drawLine(d1, d2, dividerPaint);
+        canvas.drawLine(d1, d2, monthTickPaint);
 
         final midDay0 = (startDay0 + nextStartDay0) / 2.0;
         final labelAngle = -math.pi / 2 + (midDay0 * unitSweep);
@@ -119,7 +178,7 @@ class YearlyRgbWheelPainter extends CustomPainter {
           text: TextSpan(
             text: '$month',
             style: TextStyle(
-              fontSize: 10,
+              fontSize: 10.5,
               fontWeight: FontWeight.w600,
               color: tickColor,
               height: 1.0,
@@ -134,7 +193,6 @@ class YearlyRgbWheelPainter extends CustomPainter {
         textPainter.paint(canvas, labelOffset);
       }
     } else {
-      final rect = Rect.fromCircle(center: center, radius: radius);
       final trackPaint = Paint()
         ..color = trackColor
         ..style = PaintingStyle.stroke
@@ -151,8 +209,17 @@ class YearlyRgbWheelPainter extends CustomPainter {
       for (final day in recordedDays) {
         if (day < 1 || day > safeTotal) continue;
         final startAngle = -math.pi / 2 + ((day - 1) * unitSweep);
-        arcPaint.color = uniqueRgbColorForDayOfYear(day, totalDays: safeTotal);
+        arcPaint.color = _resolveDayColor(day, safeTotal);
         canvas.drawArc(rect, startAngle, drawSweep, false, arcPaint);
+      }
+
+      if (inkBorderColor != null) {
+        final miniOutline = Paint()
+          ..color = inkBorderColor!.withValues(alpha: 0.65)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.7;
+        canvas.drawCircle(center, innerR, miniOutline);
+        canvas.drawCircle(center, outerR, miniOutline);
       }
 
       if (showQuarterTicks) {
@@ -177,14 +244,14 @@ class YearlyRgbWheelPainter extends CustomPainter {
     final inspected = inspectedDayOfYear;
     if (inspected != null && inspected >= 1 && inspected <= safeTotal) {
       final theta = -math.pi / 2 + ((inspected - 0.5) * unitSweep);
-      final dotRadius = radius + ringWidth / 2 + 2.5;
+      final dotRadius = outerR + 3.5;
       final dotCenter = Offset(
         center.dx + math.cos(theta) * dotRadius,
         center.dy + math.sin(theta) * dotRadius,
       );
       canvas.drawCircle(
         dotCenter,
-        3.5,
+        3.2,
         Paint()..color = selectedDotColor,
       );
     }
@@ -197,6 +264,9 @@ class YearlyRgbWheelPainter extends CustomPainter {
         trackColor != oldDelegate.trackColor ||
         tickColor != oldDelegate.tickColor ||
         selectedDotColor != oldDelegate.selectedDotColor ||
+        inkBorderColor != oldDelegate.inkBorderColor ||
+        pastelMixColor != oldDelegate.pastelMixColor ||
+        pastelMixAmount != oldDelegate.pastelMixAmount ||
         year != oldDelegate.year ||
         inspectedDayOfYear != oldDelegate.inspectedDayOfYear ||
         ringWidth != oldDelegate.ringWidth ||
@@ -225,6 +295,7 @@ class YearlyRgbMiniBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
+    final ink = _editorialInk(palette);
     final year = selectedDate.year;
     final totalDays = daysInYear(year);
     final recordedDays = collectRecordedDaysForYear(
@@ -234,9 +305,9 @@ class YearlyRgbMiniBadge extends StatelessWidget {
       studyLogs: studyLogs,
     );
     final currentDay = dayOfYear(selectedDate);
-    final todayColor = uniqueRgbColorForDayOfYear(
-      currentDay,
-      totalDays: totalDays,
+    final todayColor = _harmonizeDayColor(
+      uniqueRgbColorForDayOfYear(currentDay, totalDays: totalDays),
+      palette,
     );
 
     return FlatCard(
@@ -263,10 +334,13 @@ class YearlyRgbMiniBadge extends StatelessWidget {
                       painter: YearlyRgbWheelPainter(
                         totalDays: totalDays,
                         recordedDays: recordedDays,
-                        trackColor: palette.border,
+                        trackColor: palette.surfaceElevated,
                         tickColor: palette.textMuted,
                         selectedDotColor: palette.textPrimary,
-                        ringWidth: 6,
+                        inkBorderColor: ink,
+                        pastelMixColor: _pastelMixColorFor(palette),
+                        pastelMixAmount: _pastelMixAmountFor(palette),
+                        ringWidth: 5.5,
                         showQuarterTicks: false,
                       ),
                     ),
@@ -323,7 +397,7 @@ class YearlyRgbMiniBadge extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: todayColor,
                           shape: BoxShape.circle,
-                          border: Border.all(color: palette.border, width: 0.8),
+                          border: Border.all(color: ink, width: 0.8),
                         ),
                       ),
                     ],
@@ -344,7 +418,7 @@ class YearlyRgbMiniBadge extends StatelessWidget {
   }
 }
 
-/// `통계` 서브탭 상단에 표시되는 365일 무중복 RGB 원형 캘린더 + 월별 공부 일수 차트 카드.
+/// `통계` 서브탭 상단에 표시되는 에디토리얼 365일 RGB 비즈 원형 캘린더 + 월별 공부 일수 차트 카드.
 class YearlyRgbRingCard extends StatefulWidget {
   const YearlyRgbRingCard({
     super.key,
@@ -368,7 +442,7 @@ class YearlyRgbRingCard extends StatefulWidget {
 }
 
 class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
-  static const double _wheelSize = 232;
+  static const double _wheelSize = 236;
 
   late int _displayYear;
   late int _inspectedDayOfYear;
@@ -405,7 +479,7 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
   }
 
   void _handleWheelTap(TapUpDetails details, int totalDays) {
-    final center = const Offset(_wheelSize / 2, _wheelSize / 2);
+    const center = Offset(_wheelSize / 2, _wheelSize / 2);
     final dx = details.localPosition.dx - center.dx;
     final dy = details.localPosition.dy - center.dy;
     final dist = math.sqrt(dx * dx + dy * dy);
@@ -437,6 +511,7 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
+    final inkLine = _editorialInk(palette);
     final totalDays = daysInYear(_displayYear);
     final recordedDays = collectRecordedDaysForYear(
       year: _displayYear,
@@ -457,9 +532,9 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
 
     final safeInspectedDay = _inspectedDayOfYear.clamp(1, totalDays);
     final inspectedDate = dateFromDayOfYear(_displayYear, safeInspectedDay);
-    final inspectedColor = uniqueRgbColorForDayOfYear(
-      safeInspectedDay,
-      totalDays: totalDays,
+    final inspectedColor = _harmonizeDayColor(
+      uniqueRgbColorForDayOfYear(safeInspectedDay, totalDays: totalDays),
+      palette,
     );
 
     final selectedYearSame = widget.selectedDate.year == _displayYear;
@@ -492,51 +567,94 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: <Widget>[
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                      '$_displayYear년 RGB 원형 기록',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.title(context),
+                      'YEAR RECAP',
+                      style: AppTextStyles.caption(context).copyWith(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.4,
+                        color: palette.textSecondary,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '1~12월 하루 기록마다 겹치지 않는 색이 1칸씩 채워져요',
+                      '$_displayYear',
+                      style: AppTextStyles.tabular(
+                        AppTextStyles.displayNumeric(context).copyWith(
+                          fontSize: 32,
+                          height: 1.0,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.8,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '$_displayYear년 RGB 원형 기록',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.caption(context),
+                      style: AppTextStyles.caption(context).copyWith(
+                        fontSize: 11.5,
+                        color: palette.textSecondary,
+                      ),
                     ),
                   ],
                 ),
               ),
               const SizedBox(width: 8),
-              _YearNavButton(
-                key: const Key('rgb_ring_prev_year'),
-                icon: Icons.chevron_left,
-                tooltip: '이전 연도',
-                onTap: () => _shiftYear(-1),
-              ),
-              const SizedBox(width: 4),
-              _YearNavButton(
-                key: const Key('rgb_ring_next_year'),
-                icon: Icons.chevron_right,
-                tooltip: '다음 연도',
-                onTap: () => _shiftYear(1),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: <Widget>[
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      _YearNavButton(
+                        key: const Key('rgb_ring_prev_year'),
+                        icon: Icons.chevron_left,
+                        tooltip: '이전 연도',
+                        onTap: () => _shiftYear(-1),
+                      ),
+                      const SizedBox(width: 4),
+                      _YearNavButton(
+                        key: const Key('rgb_ring_next_year'),
+                        icon: Icons.chevron_right,
+                        tooltip: '다음 연도',
+                        onTap: () => _shiftYear(1),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '$_displayYear년 지금까지',
+                    style: AppTextStyles.tabular(
+                      AppTextStyles.caption(context).copyWith(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.sectionGap),
+          const SizedBox(height: 10),
+          Container(height: 1, color: inkLine),
+          const SizedBox(height: AppSpacing.elementGap),
           SizedBox(
             width: double.infinity,
             child: Stack(
               alignment: Alignment.center,
               children: <Widget>[
                 Padding(
-                  padding: const EdgeInsets.only(top: 14),
+                  padding: const EdgeInsets.only(top: 16),
                   child: GestureDetector(
                     key: const Key('rgb_wheel_gesture_area'),
                     onTapUp: (details) => _handleWheelTap(details, totalDays),
@@ -553,11 +671,21 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
                                   year: _displayYear,
                                   totalDays: totalDays,
                                   recordedDays: recordedDays,
-                                  trackColor: palette.surfaceElevated,
-                                  tickColor: palette.textMuted,
+                                  trackColor: palette.isNatural
+                                      ? palette.surfaceElevated.withValues(
+                                          alpha: 0.55,
+                                        )
+                                      : palette.surfaceElevated,
+                                  tickColor: palette.textPrimary.withValues(
+                                    alpha: 0.78,
+                                  ),
                                   selectedDotColor: palette.textPrimary,
+                                  inkBorderColor: inkLine,
+                                  pastelMixColor: _pastelMixColorFor(palette),
+                                  pastelMixAmount:
+                                      _pastelMixAmountFor(palette),
                                   inspectedDayOfYear: safeInspectedDay,
-                                  ringWidth: 16,
+                                  ringWidth: 11.5,
                                   showQuarterTicks: false,
                                   showMonthLabels: true,
                                 ),
@@ -567,7 +695,7 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
                           IgnorePointer(
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 44,
+                                horizontal: 46,
                               ),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
@@ -575,27 +703,43 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
                                   FittedBox(
                                     fit: BoxFit.scaleDown,
                                     child: Text(
-                                      '$recordedCount / $totalDays일',
-                                      key: const Key('rgb_ring_count_text'),
+                                      '$recordedCount',
+                                      key: const Key('rgb_ring_big_count'),
                                       style: AppTextStyles.displayNumeric(
                                         context,
-                                      ).copyWith(fontSize: 22),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    percentText,
-                                    style: AppTextStyles.tabular(
-                                      AppTextStyles.caption(context).copyWith(
-                                        fontWeight: FontWeight.w700,
-                                        color: isYearCompleted
-                                            ? palette.primary
-                                            : palette.textSecondary,
+                                      ).copyWith(
+                                        fontSize: 34,
+                                        height: 1.05,
+                                        fontWeight: FontWeight.w800,
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(height: 6),
-                                  if (isYearCompleted)
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '/ $totalDays일을 남겼어요',
+                                    key: const Key('rgb_ring_count_text'),
+                                    textAlign: TextAlign.center,
+                                    style: AppTextStyles.tabular(
+                                      AppTextStyles.caption(context).copyWith(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: palette.textBody,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 5),
+                                  if (isYearCompleted) ...<Widget>[
+                                    Text(
+                                      percentText,
+                                      style: AppTextStyles.tabular(
+                                        AppTextStyles.caption(context).copyWith(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: palette.primary,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
                                     Container(
                                       key: const Key(
                                         'rgb_ring_completed_badge',
@@ -623,14 +767,15 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
                                           color: palette.primary,
                                         ),
                                       ),
-                                    )
-                                  else
+                                    ),
+                                  ] else
                                     Text(
-                                      '중복 없는 $totalDays색',
-                                      style: AppTextStyles.caption(context)
-                                          .copyWith(
-                                        fontSize: 10,
-                                        color: palette.textMuted,
+                                      '$percentText · 중복 없는 $totalDays색',
+                                      style: AppTextStyles.tabular(
+                                        AppTextStyles.caption(context).copyWith(
+                                          fontSize: 10,
+                                          color: palette.textMuted,
+                                        ),
                                       ),
                                     ),
                                 ],
@@ -678,7 +823,7 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
                                 color: inspectedColor,
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: palette.border,
+                                  color: inkLine,
                                   width: 0.8,
                                 ),
                               ),
@@ -707,13 +852,9 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
             ),
           ),
           const SizedBox(height: AppSpacing.sectionGap),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-            decoration: BoxDecoration(
-              color: palette.background,
-              borderRadius: BorderRadius.circular(AppRadius.control),
-              border: Border.all(color: palette.border, width: 1),
-            ),
+          Container(height: 1, color: inkLine),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
             child: Row(
               children: <Widget>[
                 Expanded(
@@ -723,14 +864,12 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
                     valueKey: const Key('rgb_longest_streak_text'),
                   ),
                 ),
-                Container(width: 1, height: 28, color: palette.border),
                 Expanded(
                   child: _YearlyKpiItem(
                     label: '올해 순공',
                     value: _formatYearlyFocus(yearlyFocusSeconds),
                   ),
                 ),
-                Container(width: 1, height: 28, color: palette.border),
                 Expanded(
                   child: _YearlyKpiItem(
                     label: '가장 열심히 한 달',
@@ -742,6 +881,7 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
               ],
             ),
           ),
+          Container(height: 1, color: inkLine),
           if (widget.onGoToPlanner != null &&
               selectedYearSame &&
               !selectedDayRecorded) ...<Widget>[
@@ -755,8 +895,6 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
               child: const Text('오늘 플래너 기록하고 색 채우기'),
             ),
           ],
-          const SizedBox(height: AppSpacing.sectionGap),
-          Divider(height: 1, thickness: 1, color: palette.border),
           const SizedBox(height: AppSpacing.sectionGap),
           _MonthlyAttendanceBarChart(
             counts: monthlyCounts,
@@ -796,14 +934,6 @@ class _YearlyKpiItem extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: AppTextStyles.caption(context).copyWith(fontSize: 10),
-          ),
-          const SizedBox(height: 3),
           FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
@@ -812,10 +942,22 @@ class _YearlyKpiItem extends StatelessWidget {
               maxLines: 1,
               style: AppTextStyles.tabular(
                 AppTextStyles.bodySemiBold(context).copyWith(
-                  fontSize: 13,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
                   color: highlight ? palette.primary : palette.textPrimary,
                 ),
               ),
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: AppTextStyles.caption(context).copyWith(
+              fontSize: 10.5,
+              color: palette.textSecondary,
             ),
           ),
         ],
@@ -855,8 +997,13 @@ class _MonthlyAttendanceBarChart extends StatelessWidget {
         Row(
           children: <Widget>[
             Text(
-              '월별 공부 일수',
-              style: AppTextStyles.bodySemiBold(context),
+              'MONTHS · 월별 공부 일수',
+              style: AppTextStyles.caption(context).copyWith(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.7,
+                color: palette.textSecondary,
+              ),
             ),
             const SizedBox(width: 8),
             Expanded(
@@ -1076,8 +1223,8 @@ class _MonthlyGridPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = gridColor.withValues(alpha: 0.65)
-      ..strokeWidth = 1;
+      ..color = gridColor.withValues(alpha: 0.45)
+      ..strokeWidth = 0.8;
     for (final tick in ticks) {
       final y = size.height * (1 - tick / maxDays);
       canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
@@ -1102,6 +1249,12 @@ class _MonthlyBarColumn extends StatelessWidget {
     required this.onTap,
   });
 
+  static const Color _pastelBestFill = Color(0xFFEFC677);
+  static const Color _pastelSelectedFill = Color(0xFFC5DCF2);
+  static const Color _pastelRecordedFill = Color(0xFFC6DEB4);
+  static const Color _lightOutlineInk = Color(0xFF1F1814);
+  static const Color _darkOutlineInk = Color(0xFFD1D5DB);
+
   final MonthlyStudyCount item;
   final double plotHeight;
   final double maxScaleDays;
@@ -1119,12 +1272,15 @@ class _MonthlyBarColumn extends StatelessWidget {
 
     final Color fillColor;
     if (isBest) {
-      fillColor = palette.primary;
+      fillColor = _pastelBestFill;
     } else if (isSelected) {
-      fillColor = palette.primary.withValues(alpha: 0.72);
+      fillColor = _pastelSelectedFill;
     } else {
-      fillColor = palette.primary.withValues(alpha: 0.40);
+      fillColor = _pastelRecordedFill;
     }
+    final barOutline = palette.isDark
+        ? _darkOutlineInk.withValues(alpha: 0.72)
+        : _lightOutlineInk;
 
     return GestureDetector(
       key: Key('monthly_bar_${item.month}'),
@@ -1142,15 +1298,15 @@ class _MonthlyBarColumn extends StatelessWidget {
                 Container(
                   height: capacityHeight,
                   decoration: BoxDecoration(
-                    color: palette.surfaceElevated,
+                    color: palette.surfaceElevated.withValues(alpha: 0.35),
                     borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(4),
+                      top: Radius.circular(5),
                     ),
                     border: Border.all(
                       color: isSelected
-                          ? palette.primary
-                          : palette.border,
-                      width: isSelected ? 1.2 : 0.8,
+                          ? barOutline
+                          : palette.border.withValues(alpha: 0.45),
+                      width: isSelected ? 1.1 : 0.7,
                     ),
                   ),
                 ),
@@ -1160,7 +1316,11 @@ class _MonthlyBarColumn extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: fillColor,
                       borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(4),
+                        top: Radius.circular(5),
+                      ),
+                      border: Border.all(
+                        color: barOutline,
+                        width: isSelected ? 1.4 : 1.0,
                       ),
                     ),
                   ),
