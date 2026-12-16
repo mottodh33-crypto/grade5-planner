@@ -110,7 +110,7 @@ class StudyStatsCard extends StatelessWidget {
                   Container(width: 1, color: palette.border),
                   const SizedBox(width: 8),
                   _SummaryMetricCell(
-                    label: '타임테이블',
+                    label: '오늘 목표',
                     value: formatTimetableHm(timetableMinutes),
                     highlighted: timetableMinutes > 0,
                   ),

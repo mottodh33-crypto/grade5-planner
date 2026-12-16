@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grade5_planner/data/planner_storage.dart';
 import 'package:grade5_planner/features/planner/widgets/daily_study_sheet_card.dart';
+import 'package:grade5_planner/features/planner/widgets/focus_comparison_card.dart';
 import 'package:grade5_planner/main.dart';
 import 'package:grade5_planner/models/csat_schedule.dart';
 import 'package:grade5_planner/models/daily_planner_page.dart';
@@ -3400,34 +3401,55 @@ void main() {
     await tester.tap(find.byKey(const Key('focus_complete_confirm_button')));
     await tester.pumpAndSettle();
 
-    // 플래너 탭으로 이동 -> 09:00~09:30 (슬롯 18, 19, 20, 총 30분) 자동 채움 확인
+    // 플래너 Daily 탭은 목표(계획) 전용이므로 00시간 00분 유지, Focus 탭에 순공 09:00~09:30 (슬롯 18, 19, 20) 자동 기록 확인
     await _goBottomTab(tester, '플래너');
     expect(
       tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
-      '00시간 30분',
+      '00시간 00분',
     );
-    final painter = tester
+    final dailyPainter = tester
         .widget<CustomPaint>(find.byKey(const Key('daily_timetable_custom_paint')))
         .painter! as TenMinuteTimetablePainter;
-    expect(painter.slotSubjects.keys.toList(), <int>[18, 19, 20]);
-    expect(painter.colorForSlot(18), const Color(0xFFFDE68A));
-    expect(painter.colorForSlot(19), const Color(0xFFFDE68A));
-    expect(painter.colorForSlot(20), const Color(0xFFFDE68A));
+    expect(dailyPainter.slotSubjects, isEmpty);
 
-    // 자동 채워진 09:00 칸 탭 시 구간 안내 배지 확인
-    final gridFinder = find.byKey(const Key('daily_timetable_grid_surface'));
+    await tester.tap(find.byKey(const Key('planner_tab_focus')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('focus_tab_planned_time'))).data,
+      '00시간 00분',
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const Key('focus_tab_actual_focus_time')))
+          .data,
+      '00시간 30분',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('focus_diff_extra_text'))).data,
+      '30분',
+    );
+    final comparePainter = tester
+        .widget<CustomPaint>(
+          find.byKey(const Key('focus_comparison_custom_paint')),
+        )
+        .painter! as FocusComparisonTimetablePainter;
+    expect(comparePainter.plannedSlots, isEmpty);
+    expect(comparePainter.focusSlots.keys.toList(), <int>[18, 19, 20]);
+
+    // Focus 탭 09:00 칸 탭 시 읽기 전용 비교 안내 배지 확인
+    final gridFinder = find.byKey(const Key('focus_comparison_grid_surface'));
     await tester.ensureVisible(gridFinder);
     await tester.pumpAndSettle();
     final gridTopLeft = tester.getTopLeft(gridFinder);
     final gridSize = tester.getSize(gridFinder);
     final colWidth = (gridSize.width - 22.0) / 6.0;
     await tester.tapAt(
-      gridTopLeft + Offset(22.0 + 0.5 * colWidth, 3.5 * 28.0),
+      gridTopLeft + Offset(22.0 + 0.5 * colWidth, 3.5 * 26.0),
     );
     await tester.pumpAndSettle();
     expect(
-      tester.widget<Text>(find.byKey(const Key('tt_slot_info_text'))).data,
-      '09:00~09:30 · 수학Ⅱ (30분)',
+      tester.widget<Text>(find.byKey(const Key('focus_compare_info_text'))).data,
+      '09:00~09:30 · 계획 외 순공 · 수학Ⅱ (30분)',
     );
   });
 
@@ -3475,6 +3497,17 @@ void main() {
 
     await _goBottomTab(tester, '플래너');
     expect(tester.takeException(), isNull);
+    // Daily 탭에는 주간 카드 없이 종이 플래너만 깔끔하게 표시됨
+    expect(find.byKey(const Key('weekly_strip_navigator')), findsNothing);
+
+    // 2026-12-15 Daily 목표 타임테이블 10분 칸 기록 -> Focus 탭에서 요일 점 & 주간 목표 분리 집계 확인
+    final gridFinder = find.byKey(const Key('daily_timetable_grid_surface'));
+    await tester.ensureVisible(gridFinder);
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getTopLeft(gridFinder) + const Offset(28, 12));
+    await tester.pumpAndSettle();
+
+    await _goPlannerSubTab(tester, const Key('planner_tab_focus'));
     expect(find.byKey(const Key('weekly_strip_navigator')), findsOneWidget);
     expect(
       find.descendant(
@@ -3489,16 +3522,9 @@ void main() {
         findsOneWidget,
       );
     }
-
-    // 2026-12-15 타임테이블 10분 칸 기록 -> 12/15 요일 점 즉시 표시 확인
-    final gridFinder = find.byKey(const Key('daily_timetable_grid_surface'));
-    await tester.ensureVisible(gridFinder);
-    await tester.pumpAndSettle();
-    await tester.tapAt(tester.getTopLeft(gridFinder) + const Offset(28, 12));
-    await tester.pumpAndSettle();
     expect(find.byKey(const Key('week_day_dot_2026-12-15')), findsOneWidget);
 
-    // 주간 요약 펼치기 -> '1 / 7일', '00시간 10분' 및 월~일 전환 영속성 확인
+    // 주간 요약 펼치기 -> 순공 00시간 00분(수동 목표 미합산), 주간 목표 00시간 10분, '1 / 7일' 확인
     await tester.ensureVisible(find.byKey(const Key('week_summary_toggle')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('week_summary_toggle')));
@@ -3506,6 +3532,10 @@ void main() {
     expect(find.byKey(const Key('week_summary_panel')), findsOneWidget);
     expect(
       tester.widget<Text>(find.byKey(const Key('week_total_time_text'))).data,
+      '00시간 00분',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('week_planned_time_text'))).data,
       '00시간 10분',
     );
     expect(
@@ -3549,7 +3579,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await _goBottomTab(tester, '플래너');
+    await _goPlannerSubTab(tester, const Key('planner_tab_focus'));
     await tester.ensureVisible(find.byKey(const Key('week_summary_toggle')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('week_summary_toggle')));
@@ -3984,6 +4014,192 @@ void main() {
     );
     expect(find.byKey(const Key('rgb_pick_start_date_button')), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  test('DailyPlannerPage focusSlots는 목표(slotSubjects)와 분리 저장되고 달성·미달성·계획외 순공 지표를 정확히 계산한다', () {
+    // 1) 기존 JSON(focusSlots 미포함) 하위호환 파싱
+    final legacy = DailyPlannerPage.fromJson(<String, dynamic>{
+      'dateKey': '2026-12-16',
+      'quote': '꾸준히',
+      'slotSubjects': <String, String>{'18': 'math', '19': 'math'},
+    });
+    expect(legacy.slotSubjects, <int, String>{18: 'math', 19: 'math'});
+    expect(legacy.focusSlots, isEmpty);
+    expect(legacy.plannedMinutes, 20);
+    expect(legacy.focusSlotMinutes, 0);
+
+    // 2) 목표 09:00~10:00 (18~23, 60분) + 순공 09:30~10:30 (21~26, 60분)
+    final page = const DailyPlannerPage(dateKey: '2026-12-16')
+        .paintLinearRange(18, 23, 'math')
+        .addFocusSlots(<int>[21, 22, 23, 24, 25, 26], 'math');
+    expect(page.plannedMinutes, 60);
+    expect(page.focusSlotMinutes, 60);
+    expect(page.matchedSlotsCount, 3); // 21, 22, 23
+    expect(page.plannedOnlySlotsCount, 3); // 18, 19, 20
+    expect(page.extraFocusSlotsCount, 3); // 24, 25, 26
+    expect(page.matchedMinutes, 30);
+    expect(page.plannedOnlyMinutes, 30);
+    expect(page.extraFocusMinutes, 30);
+    expect(page.planAdherencePercent, 50);
+
+    // 3) JSON 왕복 직렬화
+    final restored = DailyPlannerPage.fromJson(page.toJson());
+    expect(restored.slotSubjects, page.slotSubjects);
+    expect(restored.focusSlots, page.focusSlots);
+    expect(restored.matchedMinutes, 30);
+    expect(restored.plannedOnlyMinutes, 30);
+    expect(restored.extraFocusMinutes, 30);
+  });
+
+  testWidgets('Daily·Focus·Annual 3탭 구조와 목표 vs 타이머 순공(사선 Stipple) 비교 화면을 360px 3종 테마에서 검증한다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    var fakeNow = DateTime(2026, 12, 16, 9, 30, 0);
+    DateTime clock() => fakeNow;
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(enableMobileAds: false, clock: clock),
+    );
+    await tester.pumpAndSettle();
+
+    // 1) 순공 탭에서 수학Ⅱ 과목 추가 및 09:30~10:30 (60분) 순공 타이머 측정
+    await tester.ensureVisible(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('subject_name_field')), '수학Ⅱ');
+    await tester.ensureVisible(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_subject_button')));
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    final mathId =
+        (await PlannerStorage(preferences: prefs).loadSessions()).first.subjects.first.id;
+    await tester.ensureVisible(find.byKey(Key('start_focus_$mathId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('start_focus_$mathId')));
+    await tester.pumpAndSettle();
+
+    fakeNow = DateTime(2026, 12, 16, 10, 30, 0);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('focus_finish_save_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('focus_complete_confirm_button')));
+    await tester.pumpAndSettle();
+
+    // 2) 플래너 탭 진입 -> Daily · Focus · Annual 세그먼트 및 깔끔한 Daily 시트 확인
+    await _goBottomTab(tester, '플래너');
+    expect(find.text('Daily'), findsOneWidget);
+    expect(find.text('Focus'), findsOneWidget);
+    expect(find.text('Annual'), findsOneWidget);
+    expect(find.byKey(const Key('weekly_strip_navigator')), findsNothing);
+    expect(find.byKey(const Key('edit_quote_button')), findsNothing);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
+      '00시간 00분',
+    );
+
+    // 3) Daily에서 +시간 버튼으로 목표 09:00~10:00 (60분) 등록
+    await tester.ensureVisible(
+      find.byKey(const Key('tt_add_time_block_button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt_add_time_block_button')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('tb_dur_60')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tb_dur_60')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tb_save_button')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('timetable_total_time'))).data,
+      '01시간 00분',
+    );
+
+    // 4) Focus 탭 전환 -> W51 주간 카드, 목표 vs 실제 순공, 다짐 버튼 및 차이(30분/30분/30분) 확인
+    await _goPlannerSubTab(tester, const Key('planner_tab_focus'));
+    expect(find.byKey(const Key('weekly_strip_navigator')), findsOneWidget);
+    expect(find.byKey(const Key('focus_comparison_card')), findsOneWidget);
+    expect(find.byKey(const Key('edit_quote_button')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('focus_tab_planned_time'))).data,
+      '01시간 00분',
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const Key('focus_tab_actual_focus_time')))
+          .data,
+      '01시간 00분',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('focus_diff_matched_text'))).data,
+      '30분',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('focus_diff_missed_text'))).data,
+      '30분',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('focus_diff_extra_text'))).data,
+      '30분',
+    );
+    expect(find.text('계획 달성 (50%)'), findsOneWidget);
+
+    // 5) 읽기 전용 Stipple 타임테이블 3가지 구간(미달성 목표 · 계획 달성 · 계획 외 순공) 탭 확인
+    final gridFinder = find.byKey(const Key('focus_comparison_grid_surface'));
+    await tester.ensureVisible(gridFinder);
+    await tester.pumpAndSettle();
+    Offset slotCenter(int row, int col) {
+      final topLeft = tester.getTopLeft(gridFinder);
+      final size = tester.getSize(gridFinder);
+      final colWidth = (size.width - 22.0) / 6.0;
+      return topLeft +
+          Offset(22.0 + (col + 0.5) * colWidth, (row + 0.5) * 26.0);
+    }
+
+    // 09:10 -> 미달성 목표 (09:00~09:30)
+    await tester.tapAt(slotCenter(3, 1));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('focus_compare_info_text'))).data,
+      '09:00~09:30 · 미달성 목표 · 수학Ⅱ (30분)',
+    );
+
+    // 09:40 -> 계획 달성 (09:30~10:00)
+    await tester.tapAt(slotCenter(3, 4));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('focus_compare_info_text'))).data,
+      '09:30~10:00 · 계획 달성 · 수학Ⅱ (30분)',
+    );
+
+    // 10:10 -> 계획 외 순공 (10:00~10:30)
+    await tester.tapAt(slotCenter(4, 1));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('focus_compare_info_text'))).data,
+      '10:00~10:30 · 계획 외 순공 · 수학Ⅱ (30분)',
+    );
+
+    // 6) Focus 탭 3종 테마(내츄럴 -> 화이트 -> 블랙) 무오버플로우 검증
+    for (var i = 0; i < 2; i++) {
+      await tester.ensureVisible(
+        find.byKey(const Key('planner_toggle_theme_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('planner_toggle_theme_button')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
   });
 }
 

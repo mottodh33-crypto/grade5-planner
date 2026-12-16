@@ -118,15 +118,17 @@ class _WeeklyStripNavigatorState extends State<WeeklyStripNavigator> {
       for (final entry in widget.studyLogs) focusDateKey(entry.recordedAt),
     };
 
-    var totalWeekMinutes = 0;
+    var totalWeekFocusMinutes = 0;
+    var totalWeekPlannedMinutes = 0;
     var recordedDayCount = 0;
     var doneTasks = 0;
     var totalTasks = 0;
-    var maxDayMinutes = 0;
+    var maxDayFocusMinutes = 0;
     final daySummaries = <({
       DateTime date,
       String dateKey,
-      int minutes,
+      int focusMinutes,
+      int plannedMinutes,
       Color? dotColor,
     })>[];
 
@@ -145,12 +147,12 @@ class _WeeklyStripNavigatorState extends State<WeeklyStripNavigator> {
       if (dotColor != null) {
         recordedDayCount += 1;
       }
-      final pageMinutes = page?.timetableMinutes ?? 0;
+      final plannedMinutes = page?.timetableMinutes ?? 0;
       final focusMinutes = focusSec ~/ 60;
-      final dayMinutes = math.max(pageMinutes, focusMinutes);
-      totalWeekMinutes += dayMinutes;
-      if (dayMinutes > maxDayMinutes) {
-        maxDayMinutes = dayMinutes;
+      totalWeekFocusMinutes += focusMinutes;
+      totalWeekPlannedMinutes += plannedMinutes;
+      if (focusMinutes > maxDayFocusMinutes) {
+        maxDayFocusMinutes = focusMinutes;
       }
       if (page != null) {
         totalTasks += page.tasks.length;
@@ -159,7 +161,8 @@ class _WeeklyStripNavigatorState extends State<WeeklyStripNavigator> {
       daySummaries.add((
         date: day,
         dateKey: key,
-        minutes: dayMinutes,
+        focusMinutes: focusMinutes,
+        plannedMinutes: plannedMinutes,
         dotColor: dotColor,
       ));
     }
@@ -331,17 +334,35 @@ class _WeeklyStripNavigatorState extends State<WeeklyStripNavigator> {
                 Row(
                   children: <Widget>[
                     Expanded(
-                      child: Text(
-                        '$weekCode 주간 요약 (${dates.first.month}.${dates.first.day}~${dates.last.month}.${dates.last.day})',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.tabular(
-                          AppTextStyles.caption(context).copyWith(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: palette.textPrimary,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            '$weekCode 주간 요약 (${dates.first.month}.${dates.first.day}~${dates.last.month}.${dates.last.day})',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.tabular(
+                              AppTextStyles.caption(context).copyWith(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: palette.textPrimary,
+                              ),
+                            ),
                           ),
-                        ),
+                          const SizedBox(height: 1),
+                          Text(
+                            '할 일 완료 $doneTasks / $totalTasks개 · 순공은 타이머 측정 기준',
+                            key: const Key('week_tasks_done_text'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.tabular(
+                              AppTextStyles.caption(context).copyWith(
+                                fontSize: 10.5,
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -395,10 +416,24 @@ class _WeeklyStripNavigatorState extends State<WeeklyStripNavigator> {
                         Expanded(
                           flex: 4,
                           child: _WeekSummaryMetric(
-                            label: '주간 공부',
-                            value: formatTimetableKoreanHm(totalWeekMinutes),
+                            label: '주간 순공',
+                            value: formatTimetableKoreanHm(
+                              totalWeekFocusMinutes,
+                            ),
                             valueKey: const Key('week_total_time_text'),
-                            highlighted: totalWeekMinutes > 0,
+                            highlighted: totalWeekFocusMinutes > 0,
+                          ),
+                        ),
+                        Container(width: 1, color: palette.border),
+                        Expanded(
+                          flex: 4,
+                          child: _WeekSummaryMetric(
+                            label: '주간 목표',
+                            value: formatTimetableKoreanHm(
+                              totalWeekPlannedMinutes,
+                            ),
+                            valueKey: const Key('week_planned_time_text'),
+                            highlighted: totalWeekPlannedMinutes > 0,
                           ),
                         ),
                         Container(width: 1, color: palette.border),
@@ -409,16 +444,6 @@ class _WeeklyStripNavigatorState extends State<WeeklyStripNavigator> {
                             value: '$recordedDayCount / 7일',
                             valueKey: const Key('week_recorded_days_text'),
                             highlighted: recordedDayCount > 0,
-                          ),
-                        ),
-                        Container(width: 1, color: palette.border),
-                        Expanded(
-                          flex: 3,
-                          child: _WeekSummaryMetric(
-                            label: '할 일 완료',
-                            value: '$doneTasks / $totalTasks개',
-                            valueKey: const Key('week_tasks_done_text'),
-                            highlighted: doneTasks > 0,
                           ),
                         ),
                       ],
@@ -454,7 +479,7 @@ class _WeeklyStripNavigatorState extends State<WeeklyStripNavigator> {
                                     child: FittedBox(
                                       fit: BoxFit.scaleDown,
                                       child: Text(
-                                        _compactDuration(item.minutes),
+                                        _compactDuration(item.focusMinutes),
                                         style: AppTextStyles.tabular(
                                           AppTextStyles.caption(context)
                                               .copyWith(
@@ -473,16 +498,17 @@ class _WeeklyStripNavigatorState extends State<WeeklyStripNavigator> {
                                     alignment: Alignment.bottomCenter,
                                     child: Container(
                                       width: 12,
-                                      height: item.minutes == 0 ||
-                                              maxDayMinutes == 0
+                                      height: item.focusMinutes == 0 ||
+                                              maxDayFocusMinutes == 0
                                           ? 3.0
                                           : math.max(
                                               6.0,
-                                              (item.minutes / maxDayMinutes) *
+                                              (item.focusMinutes /
+                                                      maxDayFocusMinutes) *
                                                   36.0,
                                             ),
                                       decoration: BoxDecoration(
-                                        color: item.minutes == 0
+                                        color: item.focusMinutes == 0
                                             ? palette.border
                                             : (item.dateKey == selectedKey
                                                 ? palette.primary

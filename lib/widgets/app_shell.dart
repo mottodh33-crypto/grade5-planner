@@ -349,7 +349,7 @@ class _AppShellState extends State<AppShell> {
       final existingPage =
           updatedDailyPages[dateKey] ?? DailyPlannerPage(dateKey: dateKey);
       updatedDailyPages[dateKey] =
-          existingPage.paintSlots(slotSet, paintSubjectId);
+          existingPage.addFocusSlots(slotSet, paintSubjectId);
     });
 
     _commitState(() {
@@ -514,16 +514,34 @@ class _AppShellState extends State<AppShell> {
       recordedAt: now,
     );
     final updatedLogs = <StudyLogEntry>[csatLog, ..._studyLogs];
+    final csatIntervals = <({DateTime start, DateTime end})>[
+      (
+        start: now.subtract(Duration(seconds: elapsedSeconds)),
+        end: now,
+      ),
+    ];
+    final slotsByDate =
+        DailyPlannerPage.computeSlotsByDateForIntervals(csatIntervals);
+    final updatedDailyPages = Map<String, DailyPlannerPage>.from(_dailyPages);
+    slotsByDate.forEach((dateKey, slotSet) {
+      if (slotSet.isEmpty) return;
+      final existingPage =
+          updatedDailyPages[dateKey] ?? DailyPlannerPage(dateKey: dateKey);
+      updatedDailyPages[dateKey] =
+          existingPage.addFocusSlots(slotSet, 'csat_${period.id}');
+    });
 
     _commitState(() {
       _dailyFocusSeconds = updatedDaily;
       _csatSettings = updatedSettings;
       _studyLogs = updatedLogs;
+      _dailyPages = updatedDailyPages;
     });
 
     await widget.storage.saveDailyFocusSeconds(updatedDaily);
     await widget.storage.saveCsatSettings(updatedSettings);
     await widget.storage.saveStudyLogs(updatedLogs);
+    await widget.storage.saveDailyPlannerPages(updatedDailyPages);
   }
 
   void _onTabSelected(int index) {

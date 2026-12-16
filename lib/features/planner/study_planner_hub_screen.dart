@@ -15,6 +15,7 @@ import 'widgets/daily_quote_sheet.dart';
 import 'widgets/daily_study_sheet_card.dart';
 import 'widgets/daily_task_sheet.dart';
 import 'widgets/exam_info_sheet.dart';
+import 'widgets/focus_comparison_card.dart';
 import 'widgets/study_log_card.dart';
 import 'widgets/study_log_sheet.dart';
 import 'widgets/study_stats_card.dart';
@@ -25,7 +26,8 @@ import 'widgets/yearly_rgb_ring_card.dart';
 
 enum _PlannerHubTab {
   daily,
-  stats,
+  focus,
+  annual,
 }
 
 /// 3번 탭('플래너'): 일간 스터디 플래너 · 365일 RGB 통계를 모아보는 전용 허브.
@@ -321,8 +323,7 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
     final palette = AppPalette.of(context);
     final examInfo = widget.activeSession.examInfo;
     final subjects = widget.activeSession.subjects;
-    final dateText =
-        '${widget.selectedDate.month}. ${widget.selectedDate.day} (${koreanWeekdayShort(widget.selectedDate)})';
+    final dateText = formatPlannerFullDate(widget.selectedDate);
     final hasExamDate = examInfo.examDate != null;
 
     return Scaffold(
@@ -346,7 +347,7 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                           AppSpacing.screenHorizontal,
                           AppSpacing.elementGap,
                           AppSpacing.screenHorizontal,
-                          10,
+                          8,
                         ),
                         child: Column(
                           children: <Widget>[
@@ -365,9 +366,9 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                     borderRadius:
                                         BorderRadius.circular(AppRadius.pill),
                                     child: Container(
-                                      height: 34,
+                                      height: 32,
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
+                                        horizontal: 9,
                                       ),
                                       decoration: BoxDecoration(
                                         borderRadius: BorderRadius.circular(
@@ -385,6 +386,7 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                         style: AppTextStyles.tabular(
                                           AppTextStyles.caption(context)
                                               .copyWith(
+                                            fontSize: 11.5,
                                             fontWeight: FontWeight.w700,
                                             color: hasExamDate
                                                 ? palette.primary
@@ -395,7 +397,7 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 6),
+                                const SizedBox(width: 4),
                                 Expanded(
                                   child: Center(
                                     child: FittedBox(
@@ -404,10 +406,11 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                         mainAxisSize: MainAxisSize.min,
                                         children: <Widget>[
                                           InkWell(
-                                            key: const Key(
-                                              'header_prev_day_button',
-                                            ),
-                                            onTap: widget.onPrevDate,
+                                            key: const Key('prev_day_button'),
+                                            onTap: () {
+                                              HapticFeedback.lightImpact();
+                                              widget.onPrevDate();
+                                            },
                                             borderRadius:
                                                 BorderRadius.circular(6),
                                             child: Padding(
@@ -420,33 +423,38 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                             ),
                                           ),
                                           InkWell(
-                                            key: const Key(
-                                              'header_pick_date_button',
-                                            ),
-                                            onTap: () => _pickDate(context),
+                                            key: const Key('pick_date_button'),
+                                            onTap: () {
+                                              HapticFeedback.lightImpact();
+                                              _pickDate(context);
+                                            },
                                             borderRadius:
                                                 BorderRadius.circular(6),
                                             child: Padding(
                                               padding:
                                                   const EdgeInsets.symmetric(
-                                                horizontal: 4,
+                                                horizontal: 3,
                                                 vertical: 4,
                                               ),
                                               child: Text(
                                                 dateText,
+                                                key: const Key(
+                                                  'planner_full_date_text',
+                                                ),
                                                 style: AppTextStyles.tabular(
                                                   AppTextStyles.bodySemiBold(
                                                     context,
-                                                  ).copyWith(fontSize: 15),
+                                                  ).copyWith(fontSize: 14.5),
                                                 ),
                                               ),
                                             ),
                                           ),
                                           InkWell(
-                                            key: const Key(
-                                              'header_next_day_button',
-                                            ),
-                                            onTap: widget.onNextDate,
+                                            key: const Key('next_day_button'),
+                                            onTap: () {
+                                              HapticFeedback.lightImpact();
+                                              widget.onNextDate();
+                                            },
                                             borderRadius:
                                                 BorderRadius.circular(6),
                                             child: Padding(
@@ -470,6 +478,7 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                     borderRadius:
                                         BorderRadius.circular(AppRadius.pill),
                                     child: InkWell(
+                                      key: const Key('today_jump_button'),
                                       onTap: () {
                                         HapticFeedback.lightImpact();
                                         widget.onJumpToday();
@@ -478,7 +487,7 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                           BorderRadius.circular(AppRadius.pill),
                                       child: Padding(
                                         padding: const EdgeInsets.symmetric(
-                                          horizontal: 9,
+                                          horizontal: 8,
                                           vertical: 5,
                                         ),
                                         child: Text(
@@ -495,7 +504,7 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                   ),
                                 ],
                                 if (widget.onToggleThemeMode != null) ...<Widget>[
-                                  const SizedBox(width: 6),
+                                  const SizedBox(width: 5),
                                   ThemeModeButton(
                                     buttonKey: const Key(
                                       'planner_toggle_theme_button',
@@ -506,7 +515,7 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                 ],
                               ],
                             ),
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 8),
                             SegmentedPillBar<_PlannerHubTab>(
                               items: const <({
                                 Key? key,
@@ -515,13 +524,18 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                               })>[
                                 (
                                   key: Key('planner_tab_daily'),
-                                  label: '일간',
+                                  label: 'Daily',
                                   value: _PlannerHubTab.daily,
                                 ),
                                 (
+                                  key: Key('planner_tab_focus'),
+                                  label: 'Focus',
+                                  value: _PlannerHubTab.focus,
+                                ),
+                                (
                                   key: Key('planner_tab_stats'),
-                                  label: '통계',
-                                  value: _PlannerHubTab.stats,
+                                  label: 'Annual',
+                                  value: _PlannerHubTab.annual,
                                 ),
                               ],
                               selectedValue: _tab,
@@ -542,8 +556,8 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                 : AppSpacing.screenHorizontal,
                             (_tab == _PlannerHubTab.daily &&
                                     _isCompactPlannerView)
-                                ? 2
-                                : 4,
+                                ? 0
+                                : 2,
                             (_tab == _PlannerHubTab.daily &&
                                     _isCompactPlannerView)
                                 ? 10
@@ -553,101 +567,110 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: <Widget>[
-                      if (_tab == _PlannerHubTab.daily) ...<Widget>[
-                        if (!_isCompactPlannerView) ...<Widget>[
-                          RepaintBoundary(
-                            child: WeeklyStripNavigator(
-                              selectedDate: widget.selectedDate,
-                              today: widget.today ?? DateTime.now(),
-                              dailyPages: widget.dailyPages,
-                              dailyFocusSeconds: widget.dailyFocusSeconds,
-                              studyLogs: widget.studyLogs,
-                              subjects: widget.allSubjects.isNotEmpty
-                                  ? widget.allSubjects
-                                  : subjects,
-                              startOnMonday: widget.weekStartOnMonday,
-                              onSelectDate: widget.onSelectDate,
-                              onToggleStartOnMonday: (value) =>
-                                  widget.onToggleWeekStartOnMonday?.call(value),
-                            ),
+                              if (_tab == _PlannerHubTab.daily) ...<Widget>[
+                                DailyStudySheetCard(
+                                  page: widget.dailyPage,
+                                  subjects: subjects,
+                                  allSubjects: widget.allSubjects.isNotEmpty
+                                      ? widget.allSubjects
+                                      : subjects,
+                                  isCompactView: _isCompactPlannerView,
+                                  onToggleCompactView: () {
+                                    setState(() {
+                                      _isCompactPlannerView =
+                                          !_isCompactPlannerView;
+                                    });
+                                  },
+                                  onAddSubject: () => _addSubject(context),
+                                  onAddSubjectAndReturn: () =>
+                                      _addSubjectAndReturn(context),
+                                  onEditSubject: (subject) =>
+                                      _editSubject(context, subject),
+                                  onQuickUpdateSubject: widget.onUpdateSubject,
+                                  onPromoteLegacyTag: (tag) =>
+                                      _promoteLegacyTag(context, tag),
+                                  onAddTask: (subjectId) => _addDailyTask(
+                                    context,
+                                    initialSubjectId: subjectId,
+                                  ),
+                                  onEditTask: (task) =>
+                                      _editDailyTask(context, task),
+                                  onToggleTask: widget.onToggleDailyTask,
+                                  onDeleteTask: widget.onDeleteDailyTask,
+                                  onUpdateTimeSlots:
+                                      widget.onUpdateDailyTimeSlots,
+                                ),
+                              ] else if (_tab ==
+                                  _PlannerHubTab.focus) ...<Widget>[
+                                RepaintBoundary(
+                                  child: WeeklyStripNavigator(
+                                    selectedDate: widget.selectedDate,
+                                    today: widget.today ?? DateTime.now(),
+                                    dailyPages: widget.dailyPages,
+                                    dailyFocusSeconds: widget.dailyFocusSeconds,
+                                    studyLogs: widget.studyLogs,
+                                    subjects: widget.allSubjects.isNotEmpty
+                                        ? widget.allSubjects
+                                        : subjects,
+                                    startOnMonday: widget.weekStartOnMonday,
+                                    onSelectDate: widget.onSelectDate,
+                                    onToggleStartOnMonday: (value) => widget
+                                        .onToggleWeekStartOnMonday
+                                        ?.call(value),
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.elementGap),
+                                FocusComparisonCard(
+                                  page: widget.dailyPage,
+                                  selectedDateFocusSeconds:
+                                      widget.selectedDateFocusSeconds,
+                                  subjects: subjects,
+                                  allSubjects: widget.allSubjects.isNotEmpty
+                                      ? widget.allSubjects
+                                      : subjects,
+                                  onEditQuote: () => _editQuote(context),
+                                ),
+                              ] else ...<Widget>[
+                                YearlyRgbRingCard(
+                                  selectedDate: widget.selectedDate,
+                                  dailyPages: widget.dailyPages,
+                                  dailyFocusSeconds: widget.dailyFocusSeconds,
+                                  studyLogs: widget.studyLogs,
+                                  journeyStartDate: widget.journeyStartDate,
+                                  onUpdateJourneyStartDate:
+                                      widget.onUpdateJourneyStartDate,
+                                  onGoToPlanner: () =>
+                                      _selectTab(_PlannerHubTab.daily),
+                                  onSelectDate: (date) {
+                                    widget.onSelectDate(date);
+                                    _selectTab(_PlannerHubTab.daily);
+                                  },
+                                ),
+                                const SizedBox(height: AppSpacing.sectionGap),
+                                StudyStatsCard(
+                                  subjects: subjects,
+                                  dailyFocusSeconds: widget.dailyFocusSeconds,
+                                  selectedDate: widget.selectedDate,
+                                  selectedDateFocusSeconds:
+                                      widget.selectedDateFocusSeconds,
+                                  timetableMinutes:
+                                      widget.dailyPage.timetableMinutes,
+                                ),
+                                const SizedBox(height: AppSpacing.sectionGap),
+                                StudyLogCard(
+                                  logs: widget.studyLogs,
+                                  onAddLog: () => _openStudyLogSheet(context),
+                                  onDeleteLog: widget.onDeleteStudyLog,
+                                ),
+                              ],
+                            ],
                           ),
-                          const SizedBox(height: AppSpacing.elementGap),
-                        ],
-                        DailyStudySheetCard(
-                          selectedDate: widget.selectedDate,
-                          isToday: widget.isSelectedDateToday,
-                          page: widget.dailyPage,
-                          subjects: subjects,
-                          allSubjects: widget.allSubjects.isNotEmpty
-                              ? widget.allSubjects
-                              : subjects,
-                          isCompactView: _isCompactPlannerView,
-                          onToggleCompactView: () {
-                            setState(() {
-                              _isCompactPlannerView = !_isCompactPlannerView;
-                            });
-                          },
-                          onPrevDate: widget.onPrevDate,
-                          onNextDate: widget.onNextDate,
-                          onPickDate: () => _pickDate(context),
-                          onJumpToday: widget.onJumpToday,
-                          onEditQuote: () => _editQuote(context),
-                          onAddSubject: () => _addSubject(context),
-                          onAddSubjectAndReturn: () =>
-                              _addSubjectAndReturn(context),
-                          onEditSubject: (subject) =>
-                              _editSubject(context, subject),
-                          onQuickUpdateSubject: widget.onUpdateSubject,
-                          onPromoteLegacyTag: (tag) =>
-                              _promoteLegacyTag(context, tag),
-                          onAddTask: (subjectId) => _addDailyTask(
-                            context,
-                            initialSubjectId: subjectId,
-                          ),
-                          onEditTask: (task) => _editDailyTask(context, task),
-                          onToggleTask: widget.onToggleDailyTask,
-                          onDeleteTask: widget.onDeleteDailyTask,
-                          onUpdateTimeSlots: widget.onUpdateDailyTimeSlots,
                         ),
-                      ] else ...<Widget>[
-                        YearlyRgbRingCard(
-                          selectedDate: widget.selectedDate,
-                          dailyPages: widget.dailyPages,
-                          dailyFocusSeconds: widget.dailyFocusSeconds,
-                          studyLogs: widget.studyLogs,
-                          journeyStartDate: widget.journeyStartDate,
-                          onUpdateJourneyStartDate:
-                              widget.onUpdateJourneyStartDate,
-                          onGoToPlanner: () => _selectTab(_PlannerHubTab.daily),
-                          onSelectDate: (date) {
-                            widget.onSelectDate(date);
-                            _selectTab(_PlannerHubTab.daily);
-                          },
-                        ),
-                        const SizedBox(height: AppSpacing.sectionGap),
-                        StudyStatsCard(
-                          subjects: subjects,
-                          dailyFocusSeconds: widget.dailyFocusSeconds,
-                          selectedDate: widget.selectedDate,
-                          selectedDateFocusSeconds:
-                              widget.selectedDateFocusSeconds,
-                          timetableMinutes: widget.dailyPage.timetableMinutes,
-                        ),
-                        const SizedBox(height: AppSpacing.sectionGap),
-                        StudyLogCard(
-                          logs: widget.studyLogs,
-                          onAddLog: () => _openStudyLogSheet(context),
-                          onDeleteLog: widget.onDeleteStudyLog,
-                        ),
-                      ],
+                      ),
                     ],
                   ),
                 ),
               ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

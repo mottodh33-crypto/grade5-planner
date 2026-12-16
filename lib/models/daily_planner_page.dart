@@ -95,6 +95,7 @@ class DailyPlannerPage {
     this.quote = '',
     this.tasks = const <DailyTaskItem>[],
     this.slotSubjects = const <int, String>{},
+    this.focusSlots = const <int, String>{},
   });
 
   static const int startHour = 6;
@@ -111,15 +112,25 @@ class DailyPlannerPage {
   final String quote;
   final List<DailyTaskItem> tasks;
 
-  /// Key: 0~143 (06:00부터 10분 단위 선형 인덱스), Value: subjectId
+  /// 목표(계획) 타임테이블: Key 0~143 (06:00부터 10분 단위 선형 인덱스), Value: subjectId
   final Map<int, String> slotSubjects;
 
+  /// 타이머로만 자동 기록되는 실제 순공 타임테이블: Key 0~143, Value: subjectId
+  final Map<int, String> focusSlots;
+
   int get timetableMinutes => slotSubjects.length * minutesPerSlot;
+
+  int get plannedMinutes => timetableMinutes;
+
+  int get focusSlotMinutes => focusSlots.length * minutesPerSlot;
 
   int get completedTaskCount => tasks.where((task) => task.isDone).length;
 
   bool get isEmpty =>
-      quote.trim().isEmpty && tasks.isEmpty && slotSubjects.isEmpty;
+      quote.trim().isEmpty &&
+      tasks.isEmpty &&
+      slotSubjects.isEmpty &&
+      focusSlots.isEmpty;
 
   bool get hasDawnSlots =>
       slotSubjects.keys.any((slot) => slot >= defaultVisibleSlots);
@@ -128,20 +139,62 @@ class DailyPlannerPage {
       slotSubjects.keys.where((slot) => slot >= defaultVisibleSlots).length *
       minutesPerSlot;
 
+  bool get hasFocusDawnSlots =>
+      focusSlots.keys.any((slot) => slot >= defaultVisibleSlots);
+
+  int get focusDawnMinutes =>
+      focusSlots.keys.where((slot) => slot >= defaultVisibleSlots).length *
+      minutesPerSlot;
+
+  bool get hasAnyDawnSlots => hasDawnSlots || hasFocusDawnSlots;
+
+  int get matchedSlotsCount {
+    var count = 0;
+    for (final slot in slotSubjects.keys) {
+      if (focusSlots.containsKey(slot)) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  int get plannedOnlySlotsCount => slotSubjects.length - matchedSlotsCount;
+
+  int get extraFocusSlotsCount => focusSlots.length - matchedSlotsCount;
+
+  int get matchedMinutes => matchedSlotsCount * minutesPerSlot;
+
+  int get plannedOnlyMinutes => plannedOnlySlotsCount * minutesPerSlot;
+
+  int get extraFocusMinutes => extraFocusSlotsCount * minutesPerSlot;
+
+  int get planAdherencePercent => slotSubjects.isEmpty
+      ? 0
+      : ((matchedSlotsCount * 100) / slotSubjects.length).round().clamp(0, 100);
+
   String? subjectIdAtSlot(int slotIndex) => slotSubjects[slotIndex];
 
   bool hasSlot(int slotIndex) => slotSubjects.containsKey(slotIndex);
 
-  TimetableBlockSpan? spanAtSlot(int slotIndex) {
-    final id = slotSubjects[slotIndex];
+  TimetableBlockSpan? spanAtSlot(int slotIndex) =>
+      _contiguousSpanAt(slotSubjects, slotIndex);
+
+  TimetableBlockSpan? focusSpanAtSlot(int slotIndex) =>
+      _contiguousSpanAt(focusSlots, slotIndex);
+
+  TimetableBlockSpan? _contiguousSpanAt(
+    Map<int, String> source,
+    int slotIndex,
+  ) {
+    final id = source[slotIndex];
     if (id == null) return null;
 
     var start = slotIndex;
-    while (start > 0 && slotSubjects[start - 1] == id) {
+    while (start > 0 && source[start - 1] == id) {
       start--;
     }
     var end = slotIndex;
-    while (end < totalSlots - 1 && slotSubjects[end + 1] == id) {
+    while (end < totalSlots - 1 && source[end + 1] == id) {
       end++;
     }
     return TimetableBlockSpan(
@@ -149,6 +202,32 @@ class DailyPlannerPage {
       endSlotInclusive: end,
       subjectId: id,
     );
+  }
+
+  DailyPlannerPage withFocusSlots(Map<int, String> next) {
+    final sorted = SplayTreeMap<int, String>();
+    next.forEach((key, value) {
+      final trimmed = value.trim();
+      if (key >= 0 && key < totalSlots && trimmed.isNotEmpty) {
+        sorted[key] = trimmed;
+      }
+    });
+    return copyWith(focusSlots: Map<int, String>.unmodifiable(sorted));
+  }
+
+  DailyPlannerPage addFocusSlots(
+    Iterable<int> slotIndices,
+    String subjectId,
+  ) {
+    final trimmed = subjectId.trim();
+    if (trimmed.isEmpty) return this;
+    final next = Map<int, String>.from(focusSlots);
+    for (final slot in slotIndices) {
+      if (slot >= 0 && slot < totalSlots) {
+        next[slot] = trimmed;
+      }
+    }
+    return withFocusSlots(next);
   }
 
   DailyPlannerPage withSlotSubjects(Map<int, String> next) {
@@ -285,12 +364,14 @@ class DailyPlannerPage {
     String? quote,
     List<DailyTaskItem>? tasks,
     Map<int, String>? slotSubjects,
+    Map<int, String>? focusSlots,
   }) {
     return DailyPlannerPage(
       dateKey: dateKey ?? this.dateKey,
       quote: quote ?? this.quote,
       tasks: tasks ?? this.tasks,
       slotSubjects: slotSubjects ?? this.slotSubjects,
+      focusSlots: focusSlots ?? this.focusSlots,
     );
   }
 
@@ -301,6 +382,9 @@ class DailyPlannerPage {
       'tasks': tasks.map((item) => item.toJson()).toList(),
       'slotSubjects': <String, String>{
         for (final entry in slotSubjects.entries) '${entry.key}': entry.value,
+      },
+      'focusSlots': <String, String>{
+        for (final entry in focusSlots.entries) '${entry.key}': entry.value,
       },
     };
   }
@@ -356,11 +440,27 @@ class DailyPlannerPage {
       }
     }
 
+    final parsedFocusSlots = SplayTreeMap<int, String>();
+    final rawFocusSlots = json['focusSlots'];
+    if (rawFocusSlots is Map) {
+      rawFocusSlots.forEach((key, value) {
+        final index = int.tryParse(key.toString());
+        final subjectId = value is String ? value.trim() : '';
+        if (index != null &&
+            index >= 0 &&
+            index < totalSlots &&
+            subjectId.isNotEmpty) {
+          parsedFocusSlots[index] = subjectId;
+        }
+      });
+    }
+
     return DailyPlannerPage(
       dateKey: (json['dateKey'] as String?) ?? fallbackDateKey ?? '',
       quote: (json['quote'] as String?) ?? '',
       tasks: List<DailyTaskItem>.unmodifiable(tasks),
       slotSubjects: Map<int, String>.unmodifiable(parsedSlots),
+      focusSlots: Map<int, String>.unmodifiable(parsedFocusSlots),
     );
   }
 }
