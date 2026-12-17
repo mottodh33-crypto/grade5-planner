@@ -167,6 +167,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
           keepScreenOn: widget.userProfile.keepScreenOn,
           onStrictExitPauseChanged: widget.onToggleStrictExitPause,
           onKeepScreenOnChanged: widget.onToggleKeepScreenOn,
+          onShareAfterFinish: widget.onOpenShareCard,
           onSaveFocus: (elapsedSeconds, segments) => widget.onSaveFocusSession(
             subject,
             elapsedSeconds,
@@ -393,6 +394,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                           onEditDailyGoal: () => _editDailyGoal(context),
                           onQuickStartFocus: () =>
                               _handleQuickStartFocus(context),
+                          onOpenShareCard: widget.onOpenShareCard,
                         ),
                       ),
                       const SizedBox(height: AppSpacing.sectionGap),

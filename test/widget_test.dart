@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grade5_planner/data/planner_storage.dart';
@@ -19,6 +20,7 @@ import 'package:grade5_planner/models/weekly_timetable.dart';
 import 'package:grade5_planner/services/dnd_service.dart';
 import 'package:grade5_planner/services/focus_lock_service.dart';
 import 'package:grade5_planner/services/screen_wake_service.dart';
+import 'package:grade5_planner/services/study_card_sharer.dart';
 import 'package:grade5_planner/services/timetable_image_picker.dart';
 import 'package:grade5_planner/theme/app_colors.dart';
 import 'package:grade5_planner/utils/focus_time_formatter.dart';
@@ -1659,10 +1661,19 @@ void main() {
     expect(find.text('과목별 누적 순공 비율'), findsOneWidget);
     expect(find.text('최근 7일 순공 추이'), findsOneWidget);
 
-    // 내츄럴 모드(1탭 복귀)에서도 4개 하단 탭 및 플래너 서브탭 모두 360px 무오버플로우 확인
+    // 민트 모드(1탭: 블랙 -> 민트)에서도 4개 하단 탭 및 360px 무오버플로우 확인
     await _goBottomTab(tester, '순공');
     await tester.ensureVisible(find.byKey(const Key('toggle_theme_button')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('toggle_theme_button')));
+    await tester.pumpAndSettle();
+    expect(
+      AppPalette.of(tester.element(find.byKey(const Key('today_focus_time'))))
+          .mode,
+      AppThemeMode.mint,
+    );
+
+    // 내츄럴 모드(1탭: 민트 -> 내츄럴)에서도 4개 하단 탭 및 플래너 서브탭 모두 360px 무오버플로우 확인
     await tester.tap(find.byKey(const Key('toggle_theme_button')));
     await tester.pumpAndSettle();
     expect(
@@ -4429,10 +4440,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    // 시트 닫기
+    // 시트 닫기 및 스낵바 자동 소멸 대기
     await tester.ensureVisible(find.byIcon(Icons.close).first);
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.close).first);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
 
     // 2) 설정·백업 시트 열기 -> 백업 코드 복사 & 잘못된 JSON 복원 오류 표출 확인
@@ -4822,6 +4835,157 @@ void main() {
     await tester.tap(find.byKey(const Key('focus_app_pin_toggle')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('focus_app_pin_info_dialog')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('에디토리얼 화이트·옵시디언 블랙·내츄럴·민트(#81E6A5) 4종 테마 및 설정 직접 선택·영속성을 360px에서 검증한다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
+    await tester.pumpAndSettle();
+
+    // 1) 화이트(에디토리얼 오프화이트 + 차콜) · 블랙(옵시디언 + 웜아이보리) · 민트(#81E6A5) 토큰 검증
+    expect(AppThemeMode.mint.previewSwatch, const Color(0xFF81E6A5));
+    expect(AppPalette.light.primary, const Color(0xFF18181B));
+    expect(AppPalette.dark.background, const Color(0xFF0E0F12));
+    expect(AppPalette.dark.primary, const Color(0xFFEBEAE4));
+    expect(AppPalette.mint.background, const Color(0xFF98EBB6));
+    expect(AppPalette.mint.primary, const Color(0xFF123724));
+
+    // 2) 설정 시트에서 4종 테마 중 민트 직접 선택
+    await tester.tap(find.byKey(const Key('open_settings_sheet_button')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('settings_theme_mint')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings_theme_mint')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byIcon(Icons.close).first);
+    await tester.tap(find.byIcon(Icons.close).first);
+    await tester.pumpAndSettle();
+
+    final mintPalette = AppPalette.of(
+      tester.element(find.byKey(const Key('today_focus_time'))),
+    );
+    expect(mintPalette.mode, AppThemeMode.mint);
+    expect(mintPalette.background, const Color(0xFF98EBB6));
+
+    // 3) 민트 모드에서 4개 탭 360px 무오버플로우 & 재시작 후 민트 유지 확인
+    for (final label in const <String>['순공', '시험', '플래너', '시간표']) {
+      await _goBottomTab(tester, label);
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(
+      Grade5PlannerApp(key: UniqueKey(), enableMobileAds: false),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      AppPalette.of(tester.element(find.byKey(const Key('today_focus_time'))))
+          .mode,
+      AppThemeMode.mint,
+    );
+  });
+
+  testWidgets('1탭 공스타그램 인증 공유(히어로·타이머 완료·월간 잔디·투명 스티커·4색 카드·네이티브 공유 콜백)를 360px에서 검증한다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    var fakeNow = DateTime(2026, 12, 16, 18, 0, 0);
+    var shareCalls = 0;
+    String? lastFileName;
+    String? lastCaption;
+    int? lastByteLength;
+
+    Future<ShareCardOutcome> fakeSharer(
+      Uint8List bytes, {
+      required String fileName,
+      required String caption,
+    }) async {
+      shareCalls += 1;
+      lastFileName = fileName;
+      lastCaption = caption;
+      lastByteLength = bytes.length;
+      return ShareCardOutcome.sharedNative;
+    }
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        enableMobileAds: false,
+        clock: () => fakeNow,
+        studyCardPngSharer: fakeSharer,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1) 메인 히어로 카드 '인증 공유' 버튼으로 진입 -> 4종 템플릿 / 3종 형식 / 4종 색감 전환 & 공유
+    await tester.ensureVisible(find.byKey(const Key('hero_share_card_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('hero_share_card_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('study_share_card_sheet')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('share_tpl_monthly')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('share_ratio_sticker')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('share_theme_mint')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('share_theme_dark')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('share_save_png_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('share_save_png_button')));
+    await tester.pump();
+    for (var attempt = 0; attempt < 10; attempt++) {
+      if (shareCalls > 0) {
+        break;
+      }
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      });
+      await tester.pumpAndSettle();
+    }
+
+    expect(shareCalls, 1);
+    expect(lastFileName, contains('monthlyGrass'));
+    expect(lastCaption, contains('#공스타그램'));
+    expect(lastByteLength, greaterThan(0));
+
+    // 시트 닫기 및 스낵바 자동 소멸 대기
+    await tester.ensureVisible(find.byIcon(Icons.close).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.close).first);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+
+    // 2) 순공 타이머 종료 완료 다이얼로그 -> '오늘 공부 인증샷 1탭 공유' 버튼으로 바로 연결
+    await tester.ensureVisible(find.byKey(const Key('hero_quick_focus_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('hero_quick_focus_button')));
+    await tester.pumpAndSettle();
+
+    fakeNow = fakeNow.add(const Duration(minutes: 2));
+    await tester.tap(find.byKey(const Key('focus_finish_save_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('focus_complete_share_button')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('focus_complete_share_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('study_share_card_sheet')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

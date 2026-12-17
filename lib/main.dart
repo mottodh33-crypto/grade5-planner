@@ -8,6 +8,7 @@ import 'services/ad_service.dart';
 import 'services/dnd_service.dart';
 import 'services/focus_lock_service.dart';
 import 'services/screen_wake_service.dart';
+import 'services/study_card_sharer.dart';
 import 'services/timetable_image_picker.dart';
 import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
@@ -30,6 +31,7 @@ class Grade5PlannerApp extends StatefulWidget {
     this.dndService,
     this.wakeService,
     this.focusLockService,
+    this.studyCardPngSharer,
     this.timetableImagePicker,
     this.initialThemeMode,
     this.initialIsDarkMode,
@@ -42,6 +44,7 @@ class Grade5PlannerApp extends StatefulWidget {
   final DndService? dndService;
   final ScreenWakeService? wakeService;
   final FocusLockService? focusLockService;
+  final StudyCardPngSharer? studyCardPngSharer;
   final TimetableImagePicker? timetableImagePicker;
   final AppThemeMode? initialThemeMode;
   final bool? initialIsDarkMode;
@@ -83,6 +86,12 @@ class _Grade5PlannerAppState extends State<Grade5PlannerApp> {
     await _storage.saveAppThemeMode(next);
   }
 
+  Future<void> _setThemeMode(AppThemeMode mode) async {
+    if (_themeMode == mode) return;
+    setState(() => _themeMode = mode);
+    await _storage.saveAppThemeMode(mode);
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -104,9 +113,11 @@ class _Grade5PlannerAppState extends State<Grade5PlannerApp> {
         dndService: widget.dndService,
         wakeService: widget.wakeService,
         focusLockService: widget.focusLockService,
+        studyCardPngSharer: widget.studyCardPngSharer,
         timetableImagePicker: widget.timetableImagePicker,
         themeMode: _themeMode,
         onToggleThemeMode: _toggleThemeMode,
+        onSelectThemeMode: _setThemeMode,
         onSyncThemeMode: (mode) {
           if (_themeMode != mode && mounted) {
             setState(() => _themeMode = mode);

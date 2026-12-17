@@ -24,6 +24,7 @@ import '../models/weekly_timetable.dart';
 import '../services/dnd_service.dart';
 import '../services/focus_lock_service.dart';
 import '../services/screen_wake_service.dart';
+import '../services/study_card_sharer.dart';
 import '../services/timetable_image_picker.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
@@ -43,9 +44,11 @@ class AppShell extends StatefulWidget {
     this.dndService,
     this.wakeService,
     this.focusLockService,
+    this.studyCardPngSharer,
     this.timetableImagePicker,
     this.themeMode = AppThemeMode.natural,
     this.onToggleThemeMode,
+    this.onSelectThemeMode,
     this.onSyncThemeMode,
   });
 
@@ -56,9 +59,11 @@ class AppShell extends StatefulWidget {
   final DndService? dndService;
   final ScreenWakeService? wakeService;
   final FocusLockService? focusLockService;
+  final StudyCardPngSharer? studyCardPngSharer;
   final TimetableImagePicker? timetableImagePicker;
   final AppThemeMode themeMode;
   final VoidCallback? onToggleThemeMode;
+  final ValueChanged<AppThemeMode>? onSelectThemeMode;
   final ValueChanged<AppThemeMode>? onSyncThemeMode;
 
   @override
@@ -624,6 +629,7 @@ class _AppShellState extends State<AppShell> {
       subjects: _allSubjectsAcrossSessions,
       journeyStartDate: _journeyStartDate,
       initialTemplate: initialTemplate,
+      pngSharer: widget.studyCardPngSharer,
     );
   }
 
@@ -652,6 +658,8 @@ class _AppShellState extends State<AppShell> {
       plannerDayCount: plannerDays,
       focusDayCount: focusDays,
       totalFocusSeconds: totalFocusSeconds,
+      themeMode: widget.themeMode,
+      onSelectThemeMode: widget.onSelectThemeMode,
       onReopenOnboarding: () => setState(() => _showOnboardingOverlay = true),
       onToggleStrictExitPause: _updateStrictExitPause,
       onToggleKeepScreenOn: _updateKeepScreenOn,

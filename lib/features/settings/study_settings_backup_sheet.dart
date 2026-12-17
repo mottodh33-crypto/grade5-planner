@@ -17,6 +17,8 @@ Future<void> showStudySettingsBackupSheet(
   required int plannerDayCount,
   required int focusDayCount,
   required int totalFocusSeconds,
+  AppThemeMode themeMode = AppThemeMode.natural,
+  ValueChanged<AppThemeMode>? onSelectThemeMode,
   required VoidCallback onReopenOnboarding,
   required Future<void> Function(bool strict) onToggleStrictExitPause,
   required Future<void> Function(bool keepOn) onToggleKeepScreenOn,
@@ -34,6 +36,8 @@ Future<void> showStudySettingsBackupSheet(
       plannerDayCount: plannerDayCount,
       focusDayCount: focusDayCount,
       totalFocusSeconds: totalFocusSeconds,
+      themeMode: themeMode,
+      onSelectThemeMode: onSelectThemeMode,
       onReopenOnboarding: onReopenOnboarding,
       onToggleStrictExitPause: onToggleStrictExitPause,
       onToggleKeepScreenOn: onToggleKeepScreenOn,
@@ -50,6 +54,8 @@ class _StudySettingsBackupSheet extends StatefulWidget {
     required this.plannerDayCount,
     required this.focusDayCount,
     required this.totalFocusSeconds,
+    required this.themeMode,
+    this.onSelectThemeMode,
     required this.onReopenOnboarding,
     required this.onToggleStrictExitPause,
     required this.onToggleKeepScreenOn,
@@ -62,6 +68,8 @@ class _StudySettingsBackupSheet extends StatefulWidget {
   final int plannerDayCount;
   final int focusDayCount;
   final int totalFocusSeconds;
+  final AppThemeMode themeMode;
+  final ValueChanged<AppThemeMode>? onSelectThemeMode;
   final VoidCallback onReopenOnboarding;
   final Future<void> Function(bool strict) onToggleStrictExitPause;
   final Future<void> Function(bool keepOn) onToggleKeepScreenOn;
@@ -74,6 +82,7 @@ class _StudySettingsBackupSheet extends StatefulWidget {
 }
 
 class _StudySettingsBackupSheetState extends State<_StudySettingsBackupSheet> {
+  late AppThemeMode _themeMode;
   late bool _strictExitPause;
   late bool _keepScreenOn;
   DateTime? _lastBackupAt;
@@ -86,6 +95,7 @@ class _StudySettingsBackupSheetState extends State<_StudySettingsBackupSheet> {
   @override
   void initState() {
     super.initState();
+    _themeMode = widget.themeMode;
     _strictExitPause = widget.profile.strictExitPause;
     _keepScreenOn = widget.profile.keepScreenOn;
     _lastBackupAt = widget.profile.lastBackupAt;
@@ -322,6 +332,65 @@ class _StudySettingsBackupSheetState extends State<_StudySettingsBackupSheet> {
                 ),
               ),
               const SizedBox(height: 10),
+              // 1.5. 4종 앱 테마 직접 선택
+              if (widget.onSelectThemeMode != null) ...<Widget>[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: palette.background,
+                    borderRadius: BorderRadius.circular(AppRadius.control),
+                    border: Border.all(color: palette.border, width: 1),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        '화면 테마 (4종)',
+                        style: AppTextStyles.bodySemiBold(context).copyWith(
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: <Widget>[
+                          for (var i = 0; i < 4; i++) ...<Widget>[
+                            if (i > 0) const SizedBox(width: 6),
+                            Expanded(
+                              child: _SettingsThemeChip(
+                                mode: const <AppThemeMode>[
+                                  AppThemeMode.natural,
+                                  AppThemeMode.mint,
+                                  AppThemeMode.light,
+                                  AppThemeMode.dark,
+                                ][i],
+                                selected: _themeMode ==
+                                    const <AppThemeMode>[
+                                      AppThemeMode.natural,
+                                      AppThemeMode.mint,
+                                      AppThemeMode.light,
+                                      AppThemeMode.dark,
+                                    ][i],
+                                onTap: () {
+                                  final chosen = const <AppThemeMode>[
+                                    AppThemeMode.natural,
+                                    AppThemeMode.mint,
+                                    AppThemeMode.light,
+                                    AppThemeMode.dark,
+                                  ][i];
+                                  HapticFeedback.selectionClick();
+                                  setState(() => _themeMode = chosen);
+                                  widget.onSelectThemeMode!(chosen);
+                                },
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
               // 2. 타이머 집중 환경 설정
               Container(
                 padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
@@ -539,6 +608,78 @@ class _StudySettingsBackupSheetState extends State<_StudySettingsBackupSheet> {
                       ),
                     ],
                   ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsThemeChip extends StatelessWidget {
+  const _SettingsThemeChip({
+    required this.mode,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final AppThemeMode mode;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Material(
+      color: selected ? palette.primary : palette.surface,
+      borderRadius: BorderRadius.circular(10),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: Key('settings_theme_${mode.name}'),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected ? palette.primary : palette.border,
+              width: 1,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: mode.previewSwatch,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: selected
+                        ? palette.onPrimary.withValues(alpha: 0.7)
+                        : palette.textPrimary.withValues(alpha: 0.4),
+                    width: 1,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    mode.label,
+                    maxLines: 1,
+                    style: AppTextStyles.caption(context).copyWith(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: selected ? palette.onPrimary : palette.textBody,
+                    ),
+                  ),
                 ),
               ),
             ],

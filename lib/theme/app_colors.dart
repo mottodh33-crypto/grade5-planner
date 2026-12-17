@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-/// 앱 전체 테마 모드 (따뜻한 내츄럴 기본 · 화이트 · 블랙).
+/// 앱 전체 테마 모드 (따뜻한 내츄럴 기본 · 화이트 · 블랙 · 민트).
 enum AppThemeMode {
   natural,
   light,
   dark,
+  mint,
 }
 
 extension AppThemeModeX on AppThemeMode {
@@ -16,6 +17,8 @@ extension AppThemeModeX on AppThemeMode {
         return '화이트';
       case AppThemeMode.dark:
         return '블랙';
+      case AppThemeMode.mint:
+        return '민트';
     }
   }
 
@@ -28,6 +31,8 @@ extension AppThemeModeX on AppThemeMode {
       case AppThemeMode.light:
         return AppThemeMode.dark;
       case AppThemeMode.dark:
+        return AppThemeMode.mint;
+      case AppThemeMode.mint:
         return AppThemeMode.natural;
     }
   }
@@ -39,9 +44,11 @@ extension AppThemeModeX on AppThemeMode {
       case AppThemeMode.natural:
         return const Color(0xFFE7C7AD);
       case AppThemeMode.light:
-        return const Color(0xFFFFFFFF);
+        return const Color(0xFFF5F5F2);
       case AppThemeMode.dark:
-        return const Color(0xFF141518);
+        return const Color(0xFF0E0F12);
+      case AppThemeMode.mint:
+        return const Color(0xFF81E6A5);
     }
   }
 
@@ -88,6 +95,20 @@ class AppPalette extends ThemeExtension<AppPalette> {
   bool get isNatural => mode == AppThemeMode.natural;
   bool get isLight => mode == AppThemeMode.light;
   bool get isDark => mode == AppThemeMode.dark;
+  bool get isMint => mode == AppThemeMode.mint;
+
+  static AppPalette forMode(AppThemeMode mode) {
+    switch (mode) {
+      case AppThemeMode.natural:
+        return natural;
+      case AppThemeMode.light:
+        return light;
+      case AppThemeMode.dark:
+        return dark;
+      case AppThemeMode.mint:
+        return mint;
+    }
+  }
 
   /// 따뜻한 피치·샌드 종이 & 에스프레소 잉크 감성의 내츄럴 팔레트 (기본 테마).
   static const AppPalette natural = AppPalette(
@@ -105,36 +126,52 @@ class AppPalette extends ThemeExtension<AppPalette> {
     textMuted: Color(0xFF937B6A),
   );
 
-  /// 에브리타임(에타) 감성 고대비 OLED 블랙 팔레트.
-  static const AppPalette dark = AppPalette(
-    mode: AppThemeMode.dark,
-    background: Color(0xFF000000),
-    surface: Color(0xFF141518),
-    surfaceElevated: Color(0xFF1D1F24),
-    border: Color(0xFF24262D),
-    primary: Color(0xFF3B82F6),
-    primaryTint: Color(0x223B82F6),
-    onPrimary: Color(0xFFFFFFFF),
-    textPrimary: Color(0xFFFFFFFF),
-    textBody: Color(0xFFDCDFE6),
-    textSecondary: Color(0xFF8E929B),
-    textMuted: Color(0xFF5E626B),
+  /// 첨부 민트(#81E6A5) 기반 보태니컬 민트 종이 & 딥 포레스트 잉크 팔레트.
+  static const AppPalette mint = AppPalette(
+    mode: AppThemeMode.mint,
+    background: Color(0xFF98EBB6),
+    surface: Color(0xFFF0FCF4),
+    surfaceElevated: Color(0xFFDDF7E6),
+    border: Color(0xFF6DC98F),
+    primary: Color(0xFF123724),
+    primaryTint: Color(0x1A123724),
+    onPrimary: Color(0xFFF2FDF6),
+    textPrimary: Color(0xFF0E291B),
+    textBody: Color(0xFF234734),
+    textSecondary: Color(0xFF476D58),
+    textMuted: Color(0xFF6F937F),
   );
 
-  /// 기존 DESIGN.md 기준 밝은 화이트 · 코발트 블루 팔레트.
+  /// 벨벳 차콜 + 웜 아이보리 잉크 기반 옵시디언 모노크롬 다크 팔레트.
+  static const AppPalette dark = AppPalette(
+    mode: AppThemeMode.dark,
+    background: Color(0xFF0E0F12),
+    surface: Color(0xFF17181D),
+    surfaceElevated: Color(0xFF21232A),
+    border: Color(0xFF2A2D36),
+    primary: Color(0xFFEBEAE4),
+    primaryTint: Color(0x1CEBEAE4),
+    onPrimary: Color(0xFF121316),
+    textPrimary: Color(0xFFF3F3F0),
+    textBody: Color(0xFFD0D2D9),
+    textSecondary: Color(0xFF8C909C),
+    textMuted: Color(0xFF5D616D),
+  );
+
+  /// 갤러리 오프화이트 종이 + 딥 차콜 잉크 기반 에디토리얼 모노크롬 화이트 팔레트.
   static const AppPalette light = AppPalette(
     mode: AppThemeMode.light,
-    background: Color(0xFFF4F6F9),
+    background: Color(0xFFF5F5F2),
     surface: Color(0xFFFFFFFF),
-    surfaceElevated: Color(0xFFF4F6F9),
-    border: Color(0xFFE5E8EB),
-    primary: Color(0xFF2563EB),
-    primaryTint: Color(0x142563EB),
-    onPrimary: Color(0xFFFFFFFF),
-    textPrimary: Color(0xFF111827),
-    textBody: Color(0xFF374151),
-    textSecondary: Color(0xFF6B7280),
-    textMuted: Color(0xFF9CA3AF),
+    surfaceElevated: Color(0xFFECECE8),
+    border: Color(0xFFE2E2DC),
+    primary: Color(0xFF18181B),
+    primaryTint: Color(0x1218181B),
+    onPrimary: Color(0xFFFAFAFA),
+    textPrimary: Color(0xFF141416),
+    textBody: Color(0xFF3A3A40),
+    textSecondary: Color(0xFF6E6E77),
+    textMuted: Color(0xFF9C9CA5),
   );
 
   static AppPalette of(BuildContext context) {

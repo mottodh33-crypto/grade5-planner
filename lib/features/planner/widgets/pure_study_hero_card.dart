@@ -25,6 +25,7 @@ class PureStudyHeroCard extends StatelessWidget {
     required this.onJumpToday,
     required this.onEditDailyGoal,
     required this.onQuickStartFocus,
+    this.onOpenShareCard,
   });
 
   final int selectedDateFocusSeconds;
@@ -38,6 +39,7 @@ class PureStudyHeroCard extends StatelessWidget {
   final VoidCallback onJumpToday;
   final VoidCallback onEditDailyGoal;
   final VoidCallback onQuickStartFocus;
+  final VoidCallback? onOpenShareCard;
 
   @override
   Widget build(BuildContext context) {
@@ -311,28 +313,72 @@ class PureStudyHeroCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              key: const Key('hero_quick_focus_button'),
-              onPressed: () {
-                HapticFeedback.lightImpact();
-                onQuickStartFocus();
-              },
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(40),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
+          if (onOpenShareCard != null)
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: FilledButton.icon(
+                    key: const Key('hero_quick_focus_button'),
+                    onPressed: () {
+                      HapticFeedback.lightImpact();
+                      onQuickStartFocus();
+                    },
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                    ),
+                    icon: const Icon(Icons.play_arrow_rounded, size: 19),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(quickCtaLabel),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  key: const Key('hero_share_card_button'),
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    onOpenShareCard!();
+                  },
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 40),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 8,
+                    ),
+                  ),
+                  icon: const Icon(Icons.ios_share_rounded, size: 15),
+                  label: const Text('인증 공유'),
+                ),
+              ],
+            )
+          else
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const Key('hero_quick_focus_button'),
+                onPressed: () {
+                  HapticFeedback.lightImpact();
+                  onQuickStartFocus();
+                },
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(40),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                ),
+                icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(quickCtaLabel),
                 ),
               ),
-              icon: const Icon(Icons.play_arrow_rounded, size: 20),
-              label: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(quickCtaLabel),
-              ),
             ),
-          ),
         ],
       ),
     );

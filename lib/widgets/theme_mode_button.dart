@@ -5,7 +5,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
 import '../theme/app_tokens.dart';
 
-/// 3종 테마 모드(내츄럴 · 화이트 · 블랙)를 직관적으로 표시하고 1탭 순환 전환하는 공용 버튼.
+/// 4종 테마 모드(내츄럴 · 화이트 · 블랙 · 민트)를 직관적으로 표시하고 1탭 순환 전환하는 공용 버튼.
 class ThemeModeButton extends StatelessWidget {
   const ThemeModeButton({
     super.key,

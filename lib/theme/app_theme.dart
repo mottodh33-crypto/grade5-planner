@@ -5,7 +5,7 @@ import 'app_colors.dart';
 import 'app_text_styles.dart';
 import 'app_tokens.dart';
 
-/// 내츄럴(기본) / 화이트 / 블랙 모드 공용 플랫 디자인 테마.
+/// 내츄럴(기본) / 화이트 / 블랙 / 민트 모드 공용 플랫 디자인 테마.
 abstract final class AppTheme {
   static ThemeData get natural =>
       _buildTheme(AppPalette.natural, Brightness.light);
@@ -13,6 +13,8 @@ abstract final class AppTheme {
   static ThemeData get dark => _buildTheme(AppPalette.dark, Brightness.dark);
 
   static ThemeData get light => _buildTheme(AppPalette.light, Brightness.light);
+
+  static ThemeData get mint => _buildTheme(AppPalette.mint, Brightness.light);
 
   static ThemeData fromMode(AppThemeMode mode) {
     switch (mode) {
@@ -22,6 +24,8 @@ abstract final class AppTheme {
         return light;
       case AppThemeMode.dark:
         return dark;
+      case AppThemeMode.mint:
+        return mint;
     }
   }
 

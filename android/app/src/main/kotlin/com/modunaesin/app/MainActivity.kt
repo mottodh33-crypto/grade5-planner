@@ -2,14 +2,17 @@ package com.modunaesin.app
 
 import android.app.ActivityManager
 import android.app.NotificationManager
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import android.view.WindowManager
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -123,6 +126,39 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun sharePngImage(bytes: ByteArray, fileName: String, caption: String): Boolean {
+        return try {
+            val safeName = fileName
+                .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                .let { if (it.endsWith(".png")) it else "$it.png" }
+            val cacheSubdir = File(cacheDir, "shared_cards").apply { mkdirs() }
+            val outFile = File(cacheSubdir, safeName)
+            outFile.writeBytes(bytes)
+
+            val uri = FileProvider.getUriForFile(
+                this,
+                "$packageName.share_provider",
+                outFile
+            )
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                if (caption.isNotBlank()) {
+                    putExtra(Intent.EXTRA_TEXT, caption)
+                }
+                clipData = ClipData.newRawUri("study_card", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(sendIntent, "공부 인증샷 공유").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(chooser)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DND_CHANNEL)
@@ -141,6 +177,16 @@ class MainActivity : FlutterActivity() {
                     "isAppPinned" -> result.success(isAppPinned())
                     "startAppPinning" -> result.success(startAppPinning())
                     "stopAppPinning" -> result.success(stopAppPinning())
+                    "sharePngImage" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        val fileName = call.argument<String>("fileName") ?: "modu_exam_card.png"
+                        val caption = call.argument<String>("caption") ?: ""
+                        if (bytes == null || bytes.isEmpty()) {
+                            result.success(false)
+                        } else {
+                            result.success(sharePngImage(bytes, fileName, caption))
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }

@@ -45,6 +45,7 @@ class FocusTimerScreen extends StatefulWidget {
     this.keepScreenOn = true,
     this.onStrictExitPauseChanged,
     this.onKeepScreenOnChanged,
+    this.onShareAfterFinish,
   });
 
   final StudySubject subject;
@@ -62,6 +63,7 @@ class FocusTimerScreen extends StatefulWidget {
   final bool keepScreenOn;
   final Future<void> Function(bool strict)? onStrictExitPauseChanged;
   final Future<void> Function(bool keepOn)? onKeepScreenOnChanged;
+  final VoidCallback? onShareAfterFinish;
 
   @override
   State<FocusTimerScreen> createState() => _FocusTimerScreenState();
@@ -398,7 +400,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
       completeIntegrityText = '엄격 집중 · 이탈 $_exitCount회';
     }
 
-    await showDialog<void>(
+    final shouldShare = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) {
@@ -442,16 +444,31 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
             ],
           ),
           actions: <Widget>[
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                key: const Key('focus_complete_confirm_button'),
-                onPressed: () {
-                  HapticFeedback.lightImpact();
-                  Navigator.of(dialogContext).pop();
-                },
-                child: const Text('확인'),
-              ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                if (widget.onShareAfterFinish != null) ...<Widget>[
+                  OutlinedButton.icon(
+                    key: const Key('focus_complete_share_button'),
+                    onPressed: () {
+                      HapticFeedback.lightImpact();
+                      Navigator.of(dialogContext).pop(true);
+                    },
+                    icon: const Icon(Icons.ios_share_rounded, size: 16),
+                    label: const Text('오늘 공부 인증샷 1탭 공유'),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                FilledButton(
+                  key: const Key('focus_complete_confirm_button'),
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    Navigator.of(dialogContext).pop(false);
+                  },
+                  child: const Text('확인'),
+                ),
+              ],
             ),
           ],
         );
@@ -460,6 +477,9 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
 
     if (mounted) {
       Navigator.of(context).pop();
+      if (shouldShare == true) {
+        widget.onShareAfterFinish?.call();
+      }
     }
   }
 
