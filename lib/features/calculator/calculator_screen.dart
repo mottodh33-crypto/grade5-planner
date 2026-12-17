@@ -15,6 +15,7 @@ import '../../../widgets/theme_mode_button.dart';
 import '../planner/widgets/subject_form_sheet.dart';
 import 'widgets/grade_summary_card.dart';
 import 'widgets/subject_grade_card.dart';
+import 'widgets/target_grade_simulator_card.dart';
 import 'widgets/university_gpa_view.dart';
 
 enum _CalculatorMode {
@@ -349,6 +350,13 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                             summary: summary,
                             cumulativeSummary: cumulativeSummary,
                             sessionCount: summaryPool.length,
+                          ),
+                          const SizedBox(height: AppSpacing.elementGap),
+                          TargetGradeSimulatorCard(
+                            summary: overallAllSummary.calculatedSubjectCount > 0
+                                ? overallAllSummary
+                                : summary,
+                            scopeLabel: '1~3학년 전체 누적',
                           ),
                           const SizedBox(height: AppSpacing.sectionGap),
                           if (subjects.isEmpty)

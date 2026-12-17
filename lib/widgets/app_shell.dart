@@ -22,6 +22,7 @@ import '../models/university_gpa.dart';
 import '../models/user_study_profile.dart';
 import '../models/weekly_timetable.dart';
 import '../services/dnd_service.dart';
+import '../services/focus_lock_service.dart';
 import '../services/screen_wake_service.dart';
 import '../services/timetable_image_picker.dart';
 import '../theme/app_colors.dart';
@@ -41,6 +42,7 @@ class AppShell extends StatefulWidget {
     this.clock,
     this.dndService,
     this.wakeService,
+    this.focusLockService,
     this.timetableImagePicker,
     this.themeMode = AppThemeMode.natural,
     this.onToggleThemeMode,
@@ -53,6 +55,7 @@ class AppShell extends StatefulWidget {
   final DateTime Function()? clock;
   final DndService? dndService;
   final ScreenWakeService? wakeService;
+  final FocusLockService? focusLockService;
   final TimetableImagePicker? timetableImagePicker;
   final AppThemeMode themeMode;
   final VoidCallback? onToggleThemeMode;
@@ -92,6 +95,9 @@ class _AppShellState extends State<AppShell> {
 
   ScreenWakeService get _wakeService =>
       widget.wakeService ?? const PlatformScreenWakeService();
+
+  FocusLockService get _focusLockService =>
+      widget.focusLockService ?? const PlatformFocusLockService();
 
   bool get _hasExistingStudyData =>
       _sessions.any((s) => s.subjects.isNotEmpty) ||
@@ -759,6 +765,7 @@ class _AppShellState extends State<AppShell> {
           clock: widget.clock,
           dndService: _dndService,
           wakeService: _wakeService,
+          focusLockService: _focusLockService,
           autoDndEnabled: _csatSettings.autoDndEnabled,
           userProfile: _userProfile,
           hasStudyData: _hasExistingStudyData,
@@ -790,6 +797,7 @@ class _AppShellState extends State<AppShell> {
           initialSettings: _csatSettings,
           dndService: _dndService,
           wakeService: _wakeService,
+          focusLockService: _focusLockService,
           keepScreenOn: _userProfile.keepScreenOn,
           clock: widget.clock,
           embeddedInTab: true,

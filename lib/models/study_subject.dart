@@ -14,6 +14,7 @@ class StudySubject {
     this.subjectAverage,
     this.totalStudents,
     this.myRank,
+    this.tiedCount,
     this.focusSeconds = 0,
     this.colorIndex = 0,
   });
@@ -35,6 +36,7 @@ class StudySubject {
   final double? subjectAverage;
   final int? totalStudents;
   final int? myRank;
+  final int? tiedCount;
 
   // 과목별 누적 순공시간(초) 및 열품타 스타일 포인트 컬러 인덱스
   final int focusSeconds;
@@ -53,17 +55,29 @@ class StudySubject {
 
   int get progressPercent => (progress * 100).round();
 
-  /// 수강자 수 및 내 석차 입력 예외 메시지 (오류 없으면 null).
+  /// 수강자 수, 내 석차, 동석차 수 입력 예외 메시지 (오류 없으면 null).
   String? get rankValidationError {
-    if (totalStudents == null && myRank == null) return null;
+    if (totalStudents == null && myRank == null && tiedCount == null) {
+      return null;
+    }
     if (totalStudents != null && totalStudents! <= 0) {
       return '수강자 수는 1명 이상 입력해 주세요';
     }
     if (myRank != null && myRank! <= 0) {
       return '내 석차는 1등 이상 입력해 주세요';
     }
+    if (tiedCount != null && tiedCount! < 0) {
+      return '동석차 수는 0명 이상 입력해 주세요';
+    }
     if (totalStudents != null && myRank != null && myRank! > totalStudents!) {
       return '내 석차는 수강자 수($totalStudents명) 이하로 입력해 주세요';
+    }
+    if (totalStudents != null &&
+        myRank != null &&
+        tiedCount != null &&
+        tiedCount! > 1 &&
+        (myRank! + tiedCount! - 1) > totalStudents!) {
+      return '석차와 동석차 합계가 수강자 수($totalStudents명)를 초과할 수 없어요';
     }
     return null;
   }
@@ -80,27 +94,40 @@ class StudySubject {
     return null;
   }
 
+  /// 본인 포함 유효 동석차 인원 (미입력/0/1명은 1명 처리).
+  int get effectiveTiedCount =>
+      (tiedCount != null && tiedCount! > 1) ? tiedCount! : 1;
+
+  /// 2명 이상 동석차(중간석차) 적용 여부.
+  bool get hasTiedRank => tiedCount != null && tiedCount! > 1;
+
   /// 등급 및 백분율 산출 가능 여부.
   bool get canCalculateGrade =>
       totalStudents != null &&
       totalStudents! >= 1 &&
       myRank != null &&
       myRank! >= 1 &&
-      myRank! <= totalStudents!;
+      myRank! <= totalStudents! &&
+      rankValidationError == null;
 
-  /// 상위 백분율 (예: 10 / 200 -> 5.0%).
+  /// 중간석차 = 석차 + (동석차 수 - 1) / 2.
+  double? get midpointRank => canCalculateGrade
+      ? myRank! + ((effectiveTiedCount - 1) / 2.0)
+      : null;
+
+  /// 상위 백분율 (중간석차 반영, 예: 10 / 200 -> 5.0%).
   double? get topPercentile =>
-      canCalculateGrade ? (myRank! / totalStudents!) * 100.0 : null;
+      canCalculateGrade ? (midpointRank! / totalStudents!) * 100.0 : null;
 
   /// 2022 개정 교육과정 5등급제 기준 예상 등급 (10 / 34 / 66 / 90 / 100% 이하).
   int? get estimatedGrade {
     if (!canCalculateGrade) return null;
     final total = totalStudents!;
-    final rank = myRank!;
-    if (rank * 100 <= total * 10) return 1;
-    if (rank * 100 <= total * 34) return 2;
-    if (rank * 100 <= total * 66) return 3;
-    if (rank * 100 <= total * 90) return 4;
+    final doubleMidRank = 2 * myRank! + (effectiveTiedCount - 1);
+    if (doubleMidRank * 100 <= total * 20) return 1;
+    if (doubleMidRank * 100 <= total * 68) return 2;
+    if (doubleMidRank * 100 <= total * 132) return 3;
+    if (doubleMidRank * 100 <= total * 180) return 4;
     return 5;
   }
 
@@ -131,6 +158,7 @@ class StudySubject {
     double? subjectAverage,
     int? totalStudents,
     int? myRank,
+    int? tiedCount,
     int? focusSeconds,
     int? colorIndex,
   }) {
@@ -149,6 +177,7 @@ class StudySubject {
       subjectAverage: subjectAverage ?? this.subjectAverage,
       totalStudents: totalStudents ?? this.totalStudents,
       myRank: myRank ?? this.myRank,
+      tiedCount: tiedCount ?? this.tiedCount,
       focusSeconds: nextFocus < 0 ? 0 : nextFocus,
       colorIndex: colorIndex ?? this.colorIndex,
     );
@@ -160,6 +189,7 @@ class StudySubject {
     double? subjectAverage,
     int? totalStudents,
     int? myRank,
+    int? tiedCount,
   }) {
     return StudySubject(
       id: id,
@@ -175,6 +205,7 @@ class StudySubject {
       subjectAverage: subjectAverage,
       totalStudents: totalStudents,
       myRank: myRank,
+      tiedCount: tiedCount,
       focusSeconds: focusSeconds,
       colorIndex: colorIndex,
     );
@@ -195,6 +226,7 @@ class StudySubject {
       'subjectAverage': subjectAverage,
       'totalStudents': totalStudents,
       'myRank': myRank,
+      'tiedCount': tiedCount,
       'focusSeconds': focusSeconds,
       'colorIndex': colorIndex,
     };
@@ -219,6 +251,7 @@ class StudySubject {
       subjectAverage: (json['subjectAverage'] as num?)?.toDouble(),
       totalStudents: (json['totalStudents'] as num?)?.toInt(),
       myRank: (json['myRank'] as num?)?.toInt(),
+      tiedCount: (json['tiedCount'] as num?)?.toInt(),
       focusSeconds: rawFocus < 0 ? 0 : rawFocus,
       colorIndex: rawColorIndex,
     );

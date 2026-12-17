@@ -16,6 +16,7 @@ import 'widgets/daily_study_sheet_card.dart';
 import 'widgets/daily_task_sheet.dart';
 import 'widgets/exam_info_sheet.dart';
 import 'widgets/focus_comparison_card.dart';
+import 'widgets/monthly_focus_heatmap_card.dart';
 import 'widgets/study_log_card.dart';
 import 'widgets/study_log_sheet.dart';
 import 'widgets/study_stats_card.dart';
@@ -690,6 +691,20 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                     widget.onSelectDate(date);
                                     _selectTab(_PlannerHubTab.daily);
                                   },
+                                ),
+                                const SizedBox(height: AppSpacing.sectionGap),
+                                RepaintBoundary(
+                                  child: MonthlyFocusHeatmapCard(
+                                    selectedDate: widget.selectedDate,
+                                    today: widget.today ?? DateTime.now(),
+                                    dailyFocusSeconds: widget.dailyFocusSeconds,
+                                    dailyPages: widget.dailyPages,
+                                    startOnMonday: widget.weekStartOnMonday,
+                                    onSelectDate: (date) {
+                                      widget.onSelectDate(date);
+                                      _selectTab(_PlannerHubTab.daily);
+                                    },
+                                  ),
                                 ),
                                 const SizedBox(height: AppSpacing.sectionGap),
                                 StudyStatsCard(

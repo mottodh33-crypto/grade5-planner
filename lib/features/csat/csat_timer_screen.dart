@@ -6,12 +6,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/csat_schedule.dart';
 import '../../services/dnd_service.dart';
+import '../../services/focus_lock_service.dart';
 import '../../services/screen_wake_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
 import '../../theme/app_tokens.dart';
 import '../../utils/focus_time_formatter.dart';
 import '../../widgets/flat_card.dart';
+import '../../widgets/focus_pin_info_dialog.dart';
 import '../../widgets/progress_bar.dart';
 
 /// 공식 시험 교시별 카운트다운, 1교시→마지막교시 자동 연속 실행, 고사실 가상 시계, 예비령 알림,
@@ -25,6 +27,7 @@ class CsatTimerScreen extends StatefulWidget {
     required this.onSaveSession,
     this.dndService,
     this.wakeService,
+    this.focusLockService,
     this.keepScreenOn = true,
     this.clock,
     this.examTitle,
@@ -39,6 +42,7 @@ class CsatTimerScreen extends StatefulWidget {
   final Future<void> Function(int elapsedSeconds) onSaveSession;
   final DndService? dndService;
   final ScreenWakeService? wakeService;
+  final FocusLockService? focusLockService;
   final bool keepScreenOn;
   final DateTime Function()? clock;
   final String? examTitle;
@@ -69,11 +73,17 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
 
   DndAvailability _dndAvailability = DndAvailability.unsupported;
   bool _dndActive = false;
+  bool _pinningSupported = false;
+  bool _isAppPinned = false;
+  int _exitCount = 0;
 
   DndService get _dnd => widget.dndService ?? const PlatformDndService();
 
   ScreenWakeService get _wake =>
       widget.wakeService ?? const PlatformScreenWakeService();
+
+  FocusLockService get _focusLock =>
+      widget.focusLockService ?? const PlatformFocusLockService();
 
   bool get _hasSequence =>
       widget.periodSequence != null && widget.periodSequence!.length > 1;
@@ -134,6 +144,49 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
     });
     unawaited(_syncDnd(refreshAvailability: true));
     unawaited(_syncWakeLock());
+    unawaited(_initFocusPinState());
+  }
+
+  Future<void> _initFocusPinState() async {
+    final supported = await _focusLock.isPinningSupported();
+    final pinned = supported ? await _focusLock.isPinned() : false;
+    if (!mounted) return;
+    setState(() {
+      _pinningSupported = supported;
+      _isAppPinned = pinned;
+    });
+  }
+
+  Future<void> _refreshPinnedState() async {
+    if (!_pinningSupported) return;
+    final pinned = await _focusLock.isPinned();
+    if (!mounted || pinned == _isAppPinned) return;
+    setState(() => _isAppPinned = pinned);
+  }
+
+  void _releaseAppPinning() {
+    if (_isAppPinned) {
+      _isAppPinned = false;
+      unawaited(_focusLock.stopPinning());
+    }
+  }
+
+  Future<void> _toggleAppPinning() async {
+    if (_isSaving) return;
+    HapticFeedback.selectionClick();
+    if (!_pinningSupported) {
+      await showFocusAppPinInfoDialog(context, strictMode: true);
+      return;
+    }
+    if (_isAppPinned) {
+      await _focusLock.stopPinning();
+      if (!mounted) return;
+      setState(() => _isAppPinned = false);
+      return;
+    }
+    final started = await _focusLock.startPinning();
+    if (!mounted) return;
+    setState(() => _isAppPinned = started);
   }
 
   Future<void> _syncWakeLock() async {
@@ -147,6 +200,7 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
     _transitionTicker?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_wake.setKeepScreenOn(false));
+    _releaseAppPinning();
     if (_dndActive) {
       _dndActive = false;
       unawaited(_dnd.restoreDnd());
@@ -252,6 +306,7 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
 
   Future<void> _finishSequenceDuringTransition() async {
     _transitionTicker?.cancel();
+    _releaseAppPinning();
     if (!mounted) return;
     await showDialog<void>(
       context: context,
@@ -326,6 +381,7 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
           _accumulated = _currentElapsed;
           _runningStartedAt = null;
           _wasAutoPausedOnExit = true;
+          _exitCount += 1;
           _dndActive = false;
         });
         unawaited(_dnd.restoreDnd());
@@ -340,6 +396,7 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
       }
       unawaited(_syncDnd(refreshAvailability: true));
       unawaited(_syncWakeLock());
+      unawaited(_refreshPinnedState());
     }
   }
 
@@ -373,6 +430,7 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
 
     HapticFeedback.lightImpact();
     final shouldRestoreDnd = _dndActive;
+    _releaseAppPinning();
     setState(() {
       _accumulated = _currentElapsed;
       _runningStartedAt = null;
@@ -429,6 +487,7 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
   Future<void> _handleExitRequest() async {
     if (_isSaving) return;
     if (_currentElapsed.inSeconds <= 0) {
+      _releaseAppPinning();
       if (_dndActive) {
         _dndActive = false;
         unawaited(_dnd.restoreDnd());
@@ -479,6 +538,7 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
     );
 
     if (shouldLeave == true && mounted) {
+      _releaseAppPinning();
       if (_dndActive) {
         _dndActive = false;
         unawaited(_dnd.restoreDnd());
@@ -570,7 +630,62 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
                                 ],
                               ),
                             ),
-                            const SizedBox(width: AppSpacing.elementGap),
+                            const SizedBox(width: 8),
+                            Material(
+                              color: _isAppPinned
+                                  ? palette.primaryTint
+                                  : palette.surface,
+                              borderRadius:
+                                  BorderRadius.circular(AppRadius.pill),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                key: const Key('csat_app_pin_toggle'),
+                                onTap: _isSaving ? null : _toggleAppPinning,
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.pill),
+                                child: Container(
+                                  height: 32,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadius.pill),
+                                    border: Border.all(
+                                      color: _isAppPinned
+                                          ? palette.primary
+                                          : palette.border,
+                                      width: 1,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      Icon(
+                                        Icons.phonelink_lock_rounded,
+                                        size: 13.5,
+                                        color: _isAppPinned
+                                            ? palette.primary
+                                            : palette.textSecondary,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        _isAppPinned ? '잠금 ON' : '앱 잠금',
+                                        style: AppTextStyles.caption(context)
+                                            .copyWith(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: _isAppPinned
+                                              ? palette.primary
+                                              : palette.textBody,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
                             IconButton(
                               key: const Key('csat_timer_close_button'),
                               onPressed: _handleExitRequest,
@@ -705,13 +820,36 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
                                 ),
                                 const SizedBox(width: AppSpacing.elementGap),
                                 Expanded(
-                                  child: Text(
-                                    '앱을 벗어나 타이머가 자동 일시정지되었습니다. 계속하려면 재개해 주세요.',
-                                    style:
-                                        AppTextStyles.caption(context).copyWith(
-                                      color: palette.textPrimary,
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      Text(
+                                        '앱을 벗어나 타이머가 자동 일시정지되었습니다. 계속하려면 재개해 주세요.',
+                                        style: AppTextStyles.caption(context)
+                                            .copyWith(
+                                          color: palette.textPrimary,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      if (_exitCount > 0) ...<Widget>[
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          '시험 이탈 $_exitCount회',
+                                          key: const Key(
+                                            'csat_distraction_summary',
+                                          ),
+                                          style: AppTextStyles.tabular(
+                                            AppTextStyles.caption(context)
+                                                .copyWith(
+                                              fontSize: 11,
+                                              color: palette.primary,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
                               ],

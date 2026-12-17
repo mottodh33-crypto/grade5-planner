@@ -1,5 +1,6 @@
 package com.modunaesin.app
 
+import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -90,6 +91,38 @@ class MainActivity : FlutterActivity() {
         return true
     }
 
+    private fun isAppPinningSupported(): Boolean {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP
+    }
+
+    private fun isAppPinned(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+        return am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
+    }
+
+    private fun startAppPinning(): Boolean {
+        if (!isAppPinningSupported()) return false
+        return try {
+            startLockTask()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun stopAppPinning(): Boolean {
+        if (!isAppPinningSupported()) return false
+        return try {
+            if (isAppPinned()) {
+                stopLockTask()
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DND_CHANNEL)
@@ -104,6 +137,10 @@ class MainActivity : FlutterActivity() {
                         val enabled = call.argument<Boolean>("enabled") ?: false
                         result.success(setKeepScreenOn(enabled))
                     }
+                    "isAppPinningSupported" -> result.success(isAppPinningSupported())
+                    "isAppPinned" -> result.success(isAppPinned())
+                    "startAppPinning" -> result.success(startAppPinning())
+                    "stopAppPinning" -> result.success(stopAppPinning())
                     else -> result.notImplemented()
                 }
             }
@@ -112,6 +149,7 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         restoreDndIfManaged()
         setKeepScreenOn(false)
+        stopAppPinning()
         super.onDestroy()
     }
 }

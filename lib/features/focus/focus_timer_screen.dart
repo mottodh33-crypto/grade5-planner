@@ -5,12 +5,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/study_subject.dart';
 import '../../services/dnd_service.dart';
+import '../../services/focus_lock_service.dart';
 import '../../services/screen_wake_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
 import '../../theme/app_tokens.dart';
 import '../../utils/focus_time_formatter.dart';
 import '../../widgets/flat_card.dart';
+import '../../widgets/focus_pin_info_dialog.dart';
 
 /// 한 번의 일시정지 없이 연속 집중한 시작·종료 시각 구간.
 class FocusTimeSegment {
@@ -36,6 +38,7 @@ class FocusTimerScreen extends StatefulWidget {
     this.clock,
     this.dndService,
     this.wakeService,
+    this.focusLockService,
     this.autoDndEnabled = true,
     this.onAutoDndChanged,
     this.strictExitPause = true,
@@ -52,6 +55,7 @@ class FocusTimerScreen extends StatefulWidget {
   final DateTime Function()? clock;
   final DndService? dndService;
   final ScreenWakeService? wakeService;
+  final FocusLockService? focusLockService;
   final bool autoDndEnabled;
   final Future<void> Function(bool enabled)? onAutoDndChanged;
   final bool strictExitPause;
@@ -87,11 +91,19 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
   late bool _strictExitPause;
   late bool _keepScreenOn;
   bool _oledDeskClockMode = false;
+  bool _pinningSupported = false;
+  bool _isAppPinned = false;
+  int _exitCount = 0;
+  DateTime? _exitedAt;
+  Duration _totalAwayDuration = Duration.zero;
 
   DndService get _dnd => widget.dndService ?? const PlatformDndService();
 
   ScreenWakeService get _wake =>
       widget.wakeService ?? const PlatformScreenWakeService();
+
+  FocusLockService get _focusLock =>
+      widget.focusLockService ?? const PlatformFocusLockService();
 
   DateTime _now() => (widget.clock ?? DateTime.now)();
 
@@ -124,6 +136,31 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
     });
     unawaited(_syncDnd(refreshAvailability: true));
     unawaited(_syncWakeLock());
+    unawaited(_initFocusPinState());
+  }
+
+  Future<void> _initFocusPinState() async {
+    final supported = await _focusLock.isPinningSupported();
+    final pinned = supported ? await _focusLock.isPinned() : false;
+    if (!mounted) return;
+    setState(() {
+      _pinningSupported = supported;
+      _isAppPinned = pinned;
+    });
+  }
+
+  Future<void> _refreshPinnedState() async {
+    if (!_pinningSupported) return;
+    final pinned = await _focusLock.isPinned();
+    if (!mounted || pinned == _isAppPinned) return;
+    setState(() => _isAppPinned = pinned);
+  }
+
+  void _releaseAppPinning() {
+    if (_isAppPinned) {
+      _isAppPinned = false;
+      unawaited(_focusLock.stopPinning());
+    }
   }
 
   @override
@@ -150,6 +187,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
     _uiTicker?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_wake.setKeepScreenOn(false));
+    _releaseAppPinning();
     if (_dndActive) {
       _dndActive = false;
       unawaited(_dnd.restoreDnd());
@@ -182,6 +220,27 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
   void _enterOledDeskClock() {
     HapticFeedback.lightImpact();
     setState(() => _oledDeskClockMode = true);
+  }
+
+  Future<void> _toggleAppPinning() async {
+    if (_isSaving) return;
+    HapticFeedback.selectionClick();
+    if (!_pinningSupported) {
+      await showFocusAppPinInfoDialog(
+        context,
+        strictMode: _strictExitPause,
+      );
+      return;
+    }
+    if (_isAppPinned) {
+      await _focusLock.stopPinning();
+      if (!mounted) return;
+      setState(() => _isAppPinned = false);
+      return;
+    }
+    final started = await _focusLock.startPinning();
+    if (!mounted) return;
+    setState(() => _isAppPinned = started);
   }
 
   Future<void> _syncDnd({bool refreshAvailability = false}) async {
@@ -239,6 +298,8 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
             _closeCurrentSegment(now);
             _runningStartedAt = null;
             _wasAutoPausedOnExit = true;
+            _exitCount += 1;
+            _exitedAt = now;
             _dndActive = false;
           });
           unawaited(_dnd.restoreDnd());
@@ -249,6 +310,13 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
         }
       }
     } else if (state == AppLifecycleState.resumed) {
+      if (_exitedAt != null) {
+        final away = _now().difference(_exitedAt!);
+        if (!away.isNegative) {
+          _totalAwayDuration += away;
+        }
+        _exitedAt = null;
+      }
       if (_strictExitPause && _wasAutoPausedOnExit && mounted) {
         setState(() {
           _wasAutoPausedOnExit = false;
@@ -259,6 +327,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
       }
       unawaited(_syncDnd(refreshAvailability: true));
       unawaited(_syncWakeLock());
+      unawaited(_refreshPinnedState());
     }
   }
 
@@ -295,6 +364,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
     HapticFeedback.lightImpact();
     final shouldRestoreDnd = _dndActive;
     final now = _now();
+    _releaseAppPinning();
     setState(() {
       _accumulated = _currentElapsed;
       _closeCurrentSegment(now);
@@ -315,17 +385,61 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
     );
     if (!mounted) return;
 
+    final awaySeconds = _totalAwayDuration.inSeconds;
+    final String completeIntegrityText;
+    if (!_strictExitPause) {
+      completeIntegrityText = '절전 연속 측정으로 완료';
+    } else if (_exitCount == 0) {
+      completeIntegrityText = '완벽 집중 달성 · 이탈 0회';
+    } else if (awaySeconds >= 1) {
+      completeIntegrityText =
+          '엄격 집중 · 이탈 $_exitCount회 (${formatFocusKoreanDuration(awaySeconds)} 자리비움)';
+    } else {
+      completeIntegrityText = '엄격 집중 · 이탈 $_exitCount회';
+    }
+
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) {
+        final dialogPalette = AppPalette.of(dialogContext);
         return AlertDialog(
           contentPadding: const EdgeInsets.all(AppSpacing.cardPadding),
           title: Text('집중 기록 저장 완료', style: AppTextStyles.title(dialogContext)),
-          content: Text(
-            '${widget.subject.name} ${formatFocusKoreanDuration(elapsedSeconds)} 집중 완료!',
-            key: const Key('focus_complete_message'),
-            style: AppTextStyles.tabular(AppTextStyles.body(dialogContext)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text(
+                '${widget.subject.name} ${formatFocusKoreanDuration(elapsedSeconds)} 집중 완료!',
+                key: const Key('focus_complete_message'),
+                style: AppTextStyles.tabular(AppTextStyles.body(dialogContext)),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                key: const Key('focus_complete_integrity_badge'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: dialogPalette.background,
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  border: Border.all(color: dialogPalette.border, width: 1),
+                ),
+                child: Text(
+                  completeIntegrityText,
+                  style: AppTextStyles.tabular(
+                    AppTextStyles.caption(dialogContext).copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: _exitCount == 0 && _strictExitPause
+                          ? dialogPalette.primary
+                          : dialogPalette.textPrimary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
           actions: <Widget>[
             SizedBox(
@@ -352,6 +466,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
   Future<void> _handleExitRequest() async {
     if (_isSaving) return;
     if (_currentElapsed.inSeconds <= 0) {
+      _releaseAppPinning();
       Navigator.of(context).pop();
       return;
     }
@@ -396,6 +511,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
     );
 
     if (shouldLeave == true && mounted) {
+      _releaseAppPinning();
       Navigator.of(context).pop();
     }
   }
@@ -569,7 +685,9 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
                         _FocusQuickControlStrip(
                           strictExitPause: _strictExitPause,
                           keepScreenOn: _keepScreenOn,
+                          isAppPinned: _isAppPinned,
                           onToggleStrict: _toggleStrictMode,
+                          onToggleAppPin: _toggleAppPinning,
                           onToggleKeepScreenOn: _toggleKeepScreenOn,
                           onEnterOledClock: _enterOledDeskClock,
                         ),
@@ -597,13 +715,36 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
                                 ),
                                 const SizedBox(width: AppSpacing.elementGap),
                                 Expanded(
-                                  child: Text(
-                                    '앱을 벗어나 타이머가 자동 일시정지되었습니다. 계속하려면 재개해 주세요.',
-                                    style:
-                                        AppTextStyles.caption(context).copyWith(
-                                      color: palette.textPrimary,
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      Text(
+                                        '앱을 벗어나 타이머가 자동 일시정지되었습니다. 계속하려면 재개해 주세요.',
+                                        style: AppTextStyles.caption(context)
+                                            .copyWith(
+                                          color: palette.textPrimary,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        _totalAwayDuration.inSeconds >= 1
+                                            ? '이탈 $_exitCount회 · 자리비움 ${formatFocusKoreanDuration(_totalAwayDuration.inSeconds)}'
+                                            : '이탈 $_exitCount회',
+                                        key: const Key(
+                                          'focus_distraction_summary',
+                                        ),
+                                        style: AppTextStyles.tabular(
+                                          AppTextStyles.caption(context)
+                                              .copyWith(
+                                            fontSize: 11,
+                                            color: palette.primary,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
@@ -627,6 +768,34 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
+                              if (_isAppPinned) ...<Widget>[
+                                Container(
+                                  key: const Key('focus_pin_active_badge'),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: palette.primaryTint,
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadius.pill),
+                                    border: Border.all(
+                                      color: palette.primary,
+                                      width: 1,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '화면 고정 ON · 다른 앱 전환 차단 중',
+                                    style:
+                                        AppTextStyles.caption(context).copyWith(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.primary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                              ],
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
@@ -670,6 +839,24 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
                                 '기존 누적 ${formatFocusHms(widget.subject.focusSeconds)}',
                                 style: AppTextStyles.tabular(
                                   AppTextStyles.caption(context),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                _strictExitPause
+                                    ? (_exitCount == 0
+                                        ? '완벽 집중 유지 중 · 이탈 0회'
+                                        : '집중 이탈 $_exitCount회 감지')
+                                    : '화면 꺼짐 연속 측정 중',
+                                key: const Key('focus_integrity_label'),
+                                style: AppTextStyles.tabular(
+                                  AppTextStyles.caption(context).copyWith(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: _strictExitPause && _exitCount == 0
+                                        ? palette.primary
+                                        : palette.textSecondary,
+                                  ),
                                 ),
                               ),
                               if (_zeroSecondHint) ...<Widget>[
@@ -746,14 +933,18 @@ class _FocusQuickControlStrip extends StatelessWidget {
   const _FocusQuickControlStrip({
     required this.strictExitPause,
     required this.keepScreenOn,
+    required this.isAppPinned,
     required this.onToggleStrict,
+    required this.onToggleAppPin,
     required this.onToggleKeepScreenOn,
     required this.onEnterOledClock,
   });
 
   final bool strictExitPause;
   final bool keepScreenOn;
+  final bool isAppPinned;
   final VoidCallback onToggleStrict;
+  final VoidCallback onToggleAppPin;
   final VoidCallback onToggleKeepScreenOn;
   final VoidCallback onEnterOledClock;
 
@@ -775,7 +966,18 @@ class _FocusQuickControlStrip extends StatelessWidget {
             onTap: onToggleStrict,
           ),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 5),
+        Expanded(
+          child: _TimerControlPill(
+            buttonKey: const Key('focus_app_pin_toggle'),
+            icon: Icons.phonelink_lock_rounded,
+            label: '앱 잠금',
+            active: isAppPinned,
+            tooltip: 'Android 화면 고정으로 공부 중 다른 앱 전환 차단',
+            onTap: onToggleAppPin,
+          ),
+        ),
+        const SizedBox(width: 5),
         Expanded(
           child: _TimerControlPill(
             buttonKey: const Key('focus_wakelock_toggle'),
@@ -788,7 +990,7 @@ class _FocusQuickControlStrip extends StatelessWidget {
             onTap: onToggleKeepScreenOn,
           ),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 5),
         Expanded(
           child: _TimerControlPill(
             buttonKey: const Key('focus_oled_clock_toggle'),

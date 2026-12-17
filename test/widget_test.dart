@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:grade5_planner/data/planner_storage.dart';
 import 'package:grade5_planner/features/planner/widgets/daily_study_sheet_card.dart';
 import 'package:grade5_planner/features/planner/widgets/focus_comparison_card.dart';
+import 'package:grade5_planner/features/planner/widgets/monthly_focus_heatmap_card.dart';
 import 'package:grade5_planner/main.dart';
 import 'package:grade5_planner/models/csat_schedule.dart';
 import 'package:grade5_planner/models/daily_planner_page.dart';
@@ -16,6 +17,7 @@ import 'package:grade5_planner/models/university_gpa.dart';
 import 'package:grade5_planner/models/user_study_profile.dart';
 import 'package:grade5_planner/models/weekly_timetable.dart';
 import 'package:grade5_planner/services/dnd_service.dart';
+import 'package:grade5_planner/services/focus_lock_service.dart';
 import 'package:grade5_planner/services/screen_wake_service.dart';
 import 'package:grade5_planner/services/timetable_image_picker.dart';
 import 'package:grade5_planner/theme/app_colors.dart';
@@ -4480,6 +4482,378 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
+
+  test('동석차(중간석차) 계산·예외·직렬화, 목표 등급 역산 시뮬레이터, 월간 잔디 통계를 검증한다', () {
+    // 1) 동석차(중간석차): 100명 중 10등, 동석차 2명 -> 중간석차 10.5등(10.5%) -> 2등급
+    const tiedSubject = StudySubject(
+      id: 'tied_math',
+      name: '수학',
+      credits: 4,
+      targetGrade: 1,
+      totalStudents: 100,
+      myRank: 10,
+      tiedCount: 2,
+    );
+    expect(tiedSubject.hasTiedRank, isTrue);
+    expect(tiedSubject.midpointRank, closeTo(10.5, 0.0001));
+    expect(tiedSubject.topPercentile, closeTo(10.5, 0.0001));
+    expect(tiedSubject.estimatedGrade, 2);
+
+    // 100명 중 9등, 동석차 3명 -> 중간석차 10.0등(10.0%) -> 1등급
+    const borderOne = StudySubject(
+      id: 'border_kor',
+      name: '국어',
+      credits: 4,
+      targetGrade: 1,
+      totalStudents: 100,
+      myRank: 9,
+      tiedCount: 3,
+    );
+    expect(borderOne.midpointRank, closeTo(10.0, 0.0001));
+    expect(borderOne.estimatedGrade, 1);
+
+    // JSON 직렬화 왕복
+    final restored = StudySubject.fromJson(tiedSubject.toJson());
+    expect(restored.tiedCount, 2);
+    expect(restored.estimatedGrade, 2);
+
+    // 예외 방어
+    const invalidTie = StudySubject(
+      id: 'bad_tie',
+      name: '영어',
+      credits: 3,
+      targetGrade: 2,
+      totalStudents: 100,
+      myRank: 99,
+      tiedCount: 3,
+    );
+    expect(invalidTie.rankValidationError, '석차와 동석차 합계가 수강자 수(100명)를 초과할 수 없어요');
+    expect(invalidTie.estimatedGrade, isNull);
+
+    // 2) 목표 등급 역산 시뮬레이터
+    final emptySim = TargetGradeSimulation.calculate(
+      summary: GradeSummary.fromSubjects(const <StudySubject>[]),
+      targetAverage: 1.5,
+      remainingSemesters: 2,
+      creditsPerSemester: 20,
+    );
+    expect(emptySim.status, TargetGradeStatus.noBaseline);
+
+    // 현재 8학점 평균 2.00 (weightedSum=16), 남은 2학기*12학점=24학점, 목표 1.50 -> (48-16)/24 = 1.333...
+    final baseSummary = GradeSummary.fromSubjects(const <StudySubject>[
+      StudySubject(
+        id: 'a',
+        name: '수학',
+        credits: 4,
+        targetGrade: 1,
+        totalStudents: 100,
+        myRank: 20, // 2등급
+      ),
+      StudySubject(
+        id: 'b',
+        name: '국어',
+        credits: 4,
+        targetGrade: 1,
+        totalStudents: 100,
+        myRank: 20, // 2등급
+      ),
+    ]);
+    expect(baseSummary.weightedGradeSum, 16);
+    final achievableSim = TargetGradeSimulation.calculate(
+      summary: baseSummary,
+      targetAverage: 1.5,
+      remainingSemesters: 2,
+      creditsPerSemester: 12,
+    );
+    expect(achievableSim.status, TargetGradeStatus.achievable);
+    expect(achievableSim.requiredAverage, closeTo(32 / 24, 0.0001));
+
+    // 목표 불가능 사례
+    final highRankSummary = GradeSummary.fromSubjects(const <StudySubject>[
+      StudySubject(
+        id: 'c',
+        name: '과학',
+        credits: 20,
+        targetGrade: 1,
+        totalStudents: 100,
+        myRank: 70, // 4등급 -> sum=80
+      ),
+    ]);
+    final impossibleSim = TargetGradeSimulation.calculate(
+      summary: highRankSummary,
+      targetAverage: 1.2,
+      remainingSemesters: 1,
+      creditsPerSemester: 10,
+    );
+    expect(impossibleSim.status, TargetGradeStatus.impossible);
+    expect(impossibleSim.bestPossibleAverage, closeTo(3.0, 0.0001));
+
+    // 3) 월간 잔디 농도 단계 및 통계
+    expect(MonthlyFocusStats.intensityLevel(0), 0);
+    expect(MonthlyFocusStats.intensityLevel(1200), 1);
+    expect(MonthlyFocusStats.intensityLevel(3600), 2);
+    expect(MonthlyFocusStats.intensityLevel(10800), 3);
+    expect(MonthlyFocusStats.intensityLevel(21600), 4);
+
+    final monthlyStats = MonthlyFocusStats.compute(
+      year: 2026,
+      month: 12,
+      dailyFocusSeconds: <String, int>{
+        '2026-12-01': 1800,
+        '2026-12-02': 7200,
+        '2026-12-03': 14400,
+        '2026-12-05': 25200,
+      },
+    );
+    expect(monthlyStats.daysInMonth, 31);
+    expect(monthlyStats.activeStudyDays, 4);
+    expect(monthlyStats.longestMonthlyStreak, 3);
+    expect(monthlyStats.totalFocusSeconds, 48600);
+  });
+
+  testWidgets('내신 계산기 동석차(중간석차)·목표 등급 시뮬레이터 및 월간 공부 잔디 달력을 360px 3종 테마에서 검증한다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final now = DateTime(2026, 12, 16, 15, 0);
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      PlannerStorage.sessionsKey: jsonEncode(<Map<String, dynamic>>[
+        ExamSession(
+          id: PlannerStorage.defaultSessionId,
+          examInfo: ExamInfo(title: '1학년 2학기 기말'),
+          schoolYear: 1,
+          subjects: const <StudySubject>[
+            StudySubject(
+              id: 'math_hs',
+              name: '수학',
+              credits: 4,
+              targetGrade: 1,
+            ),
+          ],
+        ).toJson(),
+      ]),
+      PlannerStorage.dailyFocusSecondsKey: jsonEncode(<String, int>{
+        '2026-12-10': 5400,
+        '2026-12-15': 22000,
+        '2026-12-16': 11000,
+      }),
+    });
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        enableMobileAds: false,
+        clock: () => now,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1) Annual 탭 -> 월간 공부 잔디 달력 확인 및 날짜 선택 -> 플래너 이동
+    await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
+    expect(find.byKey(const Key('monthly_focus_heatmap_card')), findsOneWidget);
+    expect(find.byKey(const Key('monthly_heatmap_month_label')), findsOneWidget);
+    expect(find.text('2026년 12월'), findsOneWidget);
+
+    await tester.ensureVisible(
+      find.byKey(const Key('monthly_heatmap_day_2026-12-15')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('monthly_heatmap_day_2026-12-15')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('12월 15일'), findsWidgets);
+
+    // 이전 달 이동 -> 11월 확인 후 다시 12월 복귀
+    await tester.ensureVisible(
+      find.byKey(const Key('monthly_heatmap_prev_month')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('monthly_heatmap_prev_month')));
+    await tester.pumpAndSettle();
+    expect(find.text('2026년 11월'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('monthly_heatmap_next_month')));
+    await tester.pumpAndSettle();
+    expect(find.text('2026년 12월'), findsOneWidget);
+
+    // 3종 테마(내츄럴 -> 화이트 -> 블랙) 무오버플로우 확인
+    for (var i = 0; i < 2; i++) {
+      await tester.ensureVisible(
+        find.byKey(const Key('planner_toggle_theme_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('planner_toggle_theme_button')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    // 2) 내신 계산기 -> 동석차 입력 및 목표 등급 시뮬레이터 인터랙션
+    await _openCalculatorFromTimetable(tester, hsMode: true);
+    expect(find.byKey(const Key('target_grade_simulator_card')), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('tied_count_math_hs')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('total_students_math_hs')), '100');
+    await tester.enterText(find.byKey(const Key('my_rank_math_hs')), '10');
+    await tester.enterText(find.byKey(const Key('tied_count_math_hs')), '2');
+    await tester.pumpAndSettle();
+
+    expect(find.text('예상 2등급 · 상위 10.5%'), findsOneWidget);
+    expect(find.byKey(const Key('subject_midpoint_rank_math_hs')), findsOneWidget);
+    expect(find.text('동석차 2명 반영 · 중간석차 10.5등'), findsOneWidget);
+
+    // 시뮬레이터 조작
+    await tester.ensureVisible(find.byKey(const Key('sim_preset_15')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sim_preset_15')));
+    await tester.tap(find.byKey(const Key('sim_semester_3')));
+    await tester.tap(find.byKey(const Key('sim_credits_16')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('sim_required_grade')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Android 앱 화면 고정(잠금) 및 집중 이탈 횟수·자리비움 리포트를 순공/시험 타이머에서 검증한다 (360px)', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    var fakeNow = DateTime(2026, 12, 16, 16, 0, 0);
+    DateTime clock() => fakeNow;
+
+    // 1) Android 앱 고정 지원 환경: 순공 타이머 앱 잠금 ON + 이탈 카운터 + 자동 해제 검증
+    final androidLock = _FakeFocusLockService(supported: true);
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        enableMobileAds: false,
+        clock: clock,
+        focusLockService: androidLock,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const Key('hero_quick_focus_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('hero_quick_focus_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('focus_app_pin_toggle')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('focus_app_pin_toggle')));
+    await tester.pumpAndSettle();
+    expect(androidLock.startCalls, 1);
+    expect(androidLock.pinned, isTrue);
+    expect(find.byKey(const Key('focus_pin_active_badge')), findsOneWidget);
+
+    // 엄격 집중 상태에서 앱 이탈 1회 (5초 자리비움)
+    fakeNow = fakeNow.add(const Duration(seconds: 30));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    fakeNow = fakeNow.add(const Duration(seconds: 5));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('auto_paused_banner')), findsOneWidget);
+    expect(find.byKey(const Key('focus_distraction_summary')), findsOneWidget);
+    expect(find.textContaining('이탈 1회'), findsWidgets);
+    expect(find.byKey(const Key('focus_integrity_label')), findsOneWidget);
+
+    // 종료 및 저장 -> 앱 잠금 자동 해제 & 완료 리포트 배지 확인
+    await tester.tap(find.byKey(const Key('focus_finish_save_button')));
+    await tester.pumpAndSettle();
+    expect(androidLock.stopCalls, 1);
+    expect(androidLock.pinned, isFalse);
+    expect(
+      find.byKey(const Key('focus_complete_integrity_badge')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('focus_complete_confirm_button')));
+    await tester.pumpAndSettle();
+
+    // 2) 시험 타이머(수능): 앱 잠금 토글 및 이탈 횟수 배지 검증
+    await _goBottomTab(tester, '시험');
+    await tester.ensureVisible(
+      find.byKey(const Key('csat_start_korean')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('csat_start_korean')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('csat_app_pin_toggle')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('csat_app_pin_toggle')));
+    await tester.pumpAndSettle();
+    expect(androidLock.pinned, isTrue);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('csat_distraction_summary')), findsOneWidget);
+    expect(find.text('시험 이탈 1회'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('csat_timer_close_button')));
+    await tester.pumpAndSettle();
+    expect(androidLock.pinned, isFalse);
+
+    // 3) 웹/iOS 비지원 환경: 앱 잠금 탭 시 안내 다이얼로그 표출 확인
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final webLock = _FakeFocusLockService(supported: false);
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        key: UniqueKey(),
+        enableMobileAds: false,
+        clock: clock,
+        focusLockService: webLock,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('hero_quick_focus_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('hero_quick_focus_button')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('focus_app_pin_toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('focus_app_pin_info_dialog')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class _FakeFocusLockService implements FocusLockService {
+  _FakeFocusLockService({required this.supported});
+
+  final bool supported;
+  bool pinned = false;
+  int startCalls = 0;
+  int stopCalls = 0;
+
+  @override
+  Future<bool> isPinningSupported() async => supported;
+
+  @override
+  Future<bool> isPinned() async => pinned;
+
+  @override
+  Future<bool> startPinning() async {
+    startCalls += 1;
+    if (!supported) return false;
+    pinned = true;
+    return true;
+  }
+
+  @override
+  Future<bool> stopPinning() async {
+    stopCalls += 1;
+    pinned = false;
+    return true;
+  }
 }
 
 class _FakeScreenWakeService implements ScreenWakeService {

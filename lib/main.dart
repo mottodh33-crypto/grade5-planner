@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'data/planner_storage.dart';
 import 'services/ad_service.dart';
 import 'services/dnd_service.dart';
+import 'services/focus_lock_service.dart';
 import 'services/screen_wake_service.dart';
 import 'services/timetable_image_picker.dart';
 import 'theme/app_colors.dart';
@@ -28,6 +29,7 @@ class Grade5PlannerApp extends StatefulWidget {
     this.clock,
     this.dndService,
     this.wakeService,
+    this.focusLockService,
     this.timetableImagePicker,
     this.initialThemeMode,
     this.initialIsDarkMode,
@@ -39,6 +41,7 @@ class Grade5PlannerApp extends StatefulWidget {
   final DateTime Function()? clock;
   final DndService? dndService;
   final ScreenWakeService? wakeService;
+  final FocusLockService? focusLockService;
   final TimetableImagePicker? timetableImagePicker;
   final AppThemeMode? initialThemeMode;
   final bool? initialIsDarkMode;
@@ -100,6 +103,7 @@ class _Grade5PlannerAppState extends State<Grade5PlannerApp> {
         clock: widget.clock,
         dndService: widget.dndService,
         wakeService: widget.wakeService,
+        focusLockService: widget.focusLockService,
         timetableImagePicker: widget.timetableImagePicker,
         themeMode: _themeMode,
         onToggleThemeMode: _toggleThemeMode,

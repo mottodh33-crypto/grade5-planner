@@ -7,6 +7,7 @@ import '../../models/exam_session.dart';
 import '../../models/study_subject.dart';
 import '../../models/user_study_profile.dart';
 import '../../services/dnd_service.dart';
+import '../../services/focus_lock_service.dart';
 import '../../services/screen_wake_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
@@ -33,6 +34,7 @@ class PlannerScreen extends StatefulWidget {
     this.clock,
     required this.dndService,
     this.wakeService,
+    this.focusLockService,
     required this.autoDndEnabled,
     this.userProfile = const UserStudyProfile(),
     this.hasStudyData = false,
@@ -67,6 +69,7 @@ class PlannerScreen extends StatefulWidget {
   final DateTime Function()? clock;
   final DndService dndService;
   final ScreenWakeService? wakeService;
+  final FocusLockService? focusLockService;
   final bool autoDndEnabled;
   final UserStudyProfile userProfile;
   final bool hasStudyData;
@@ -157,6 +160,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
           clock: widget.clock,
           dndService: widget.dndService,
           wakeService: widget.wakeService,
+          focusLockService: widget.focusLockService,
           autoDndEnabled: widget.autoDndEnabled,
           onAutoDndChanged: widget.onToggleAutoDnd,
           strictExitPause: widget.userProfile.strictExitPause,

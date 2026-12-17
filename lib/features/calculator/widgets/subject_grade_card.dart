@@ -27,11 +27,13 @@ class _SubjectGradeCardState extends State<SubjectGradeCard> {
   late final TextEditingController _avgController;
   late final TextEditingController _totalStudentsController;
   late final TextEditingController _myRankController;
+  late final TextEditingController _tiedCountController;
 
   final FocusNode _rawScoreFocus = FocusNode();
   final FocusNode _avgFocus = FocusNode();
   final FocusNode _totalStudentsFocus = FocusNode();
   final FocusNode _myRankFocus = FocusNode();
+  final FocusNode _tiedCountFocus = FocusNode();
 
   @override
   void initState() {
@@ -47,6 +49,9 @@ class _SubjectGradeCardState extends State<SubjectGradeCard> {
     );
     _myRankController = TextEditingController(
       text: widget.subject.myRank?.toString() ?? '',
+    );
+    _tiedCountController = TextEditingController(
+      text: widget.subject.tiedCount?.toString() ?? '',
     );
   }
 
@@ -70,6 +75,10 @@ class _SubjectGradeCardState extends State<SubjectGradeCard> {
         widget.subject.myRank != oldWidget.subject.myRank) {
       _myRankController.text = widget.subject.myRank?.toString() ?? '';
     }
+    if (!_tiedCountFocus.hasFocus &&
+        widget.subject.tiedCount != oldWidget.subject.tiedCount) {
+      _tiedCountController.text = widget.subject.tiedCount?.toString() ?? '';
+    }
   }
 
   @override
@@ -78,10 +87,12 @@ class _SubjectGradeCardState extends State<SubjectGradeCard> {
     _avgController.dispose();
     _totalStudentsController.dispose();
     _myRankController.dispose();
+    _tiedCountController.dispose();
     _rawScoreFocus.dispose();
     _avgFocus.dispose();
     _totalStudentsFocus.dispose();
     _myRankFocus.dispose();
+    _tiedCountFocus.dispose();
     super.dispose();
   }
 
@@ -111,6 +122,7 @@ class _SubjectGradeCardState extends State<SubjectGradeCard> {
       subjectAverage: _parseDouble(_avgController.text),
       totalStudents: _parseInt(_totalStudentsController.text),
       myRank: _parseInt(_myRankController.text),
+      tiedCount: _parseInt(_tiedCountController.text),
     );
     widget.onScoreChanged(updated);
   }
@@ -230,20 +242,33 @@ class _SubjectGradeCardState extends State<SubjectGradeCard> {
                   controller: _totalStudentsController,
                   focusNode: _totalStudentsFocus,
                   label: '수강자 수',
-                  hintText: '예: 200',
+                  hintText: '200',
                   decimal: false,
                   textInputAction: TextInputAction.next,
                   onChanged: (_) => _emitUpdate(),
                 ),
               ),
-              const SizedBox(width: AppSpacing.elementGap),
+              const SizedBox(width: 8),
               Expanded(
                 child: _ScoreField(
                   fieldKey: Key('my_rank_${subject.id}'),
                   controller: _myRankController,
                   focusNode: _myRankFocus,
                   label: '내 석차',
-                  hintText: '예: 15',
+                  hintText: '15',
+                  decimal: false,
+                  textInputAction: TextInputAction.next,
+                  onChanged: (_) => _emitUpdate(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _ScoreField(
+                  fieldKey: Key('tied_count_${subject.id}'),
+                  controller: _tiedCountController,
+                  focusNode: _tiedCountFocus,
+                  label: '동석차(선택)',
+                  hintText: '본인포함',
                   decimal: false,
                   textInputAction: TextInputAction.done,
                   onChanged: (_) => _emitUpdate(),
@@ -324,6 +349,19 @@ class _SubjectGradeCardState extends State<SubjectGradeCard> {
                       ),
                     ],
                   ),
+                  if (subject.hasTiedRank && subject.midpointRank != null) ...<Widget>[
+                    const SizedBox(height: 6),
+                    Text(
+                      '동석차 ${subject.tiedCount}명 반영 · 중간석차 ${_formatDouble(subject.midpointRank)}등',
+                      key: Key('subject_midpoint_rank_${subject.id}'),
+                      style: AppTextStyles.tabular(
+                        AppTextStyles.caption(context).copyWith(
+                          color: palette.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                   if (diff != null) ...<Widget>[
                     const SizedBox(height: AppSpacing.elementGap),
                     Text(

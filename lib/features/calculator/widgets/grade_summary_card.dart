@@ -77,6 +77,21 @@ class GradeSummaryCard extends StatelessWidget {
                   ],
                 ),
               ],
+              const SizedBox(height: AppSpacing.sectionGap),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: palette.background,
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                ),
+                child: Text(
+                  '동석차 반영 공식: 중간석차 = 석차 + (동석차 수 - 1) ÷ 2 (본인 포함 인원 기준)',
+                  style: AppTextStyles.tabular(
+                    AppTextStyles.caption(context).copyWith(fontSize: 11.5),
+                  ),
+                ),
+              ),
             ],
           ),
           actions: <Widget>[
