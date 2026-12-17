@@ -4,3 +4,8 @@ import 'dart:typed_data';
 Future<bool> downloadTimetablePng(Uint8List bytes, String fileName) async {
   return false;
 }
+
+/// 비웹 환경에서는 클립보드 복사 안내로 폴백한다.
+Future<bool> downloadJsonText(String jsonContent, String fileName) async {
+  return false;
+}

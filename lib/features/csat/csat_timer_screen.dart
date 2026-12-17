@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/csat_schedule.dart';
 import '../../services/dnd_service.dart';
+import '../../services/screen_wake_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
 import '../../theme/app_tokens.dart';
@@ -23,6 +24,8 @@ class CsatTimerScreen extends StatefulWidget {
     required this.autoDndEnabled,
     required this.onSaveSession,
     this.dndService,
+    this.wakeService,
+    this.keepScreenOn = true,
     this.clock,
     this.examTitle,
     this.periodSequence,
@@ -35,6 +38,8 @@ class CsatTimerScreen extends StatefulWidget {
   final bool autoDndEnabled;
   final Future<void> Function(int elapsedSeconds) onSaveSession;
   final DndService? dndService;
+  final ScreenWakeService? wakeService;
+  final bool keepScreenOn;
   final DateTime Function()? clock;
   final String? examTitle;
   final List<({CsatPeriod period, int durationMinutes})>? periodSequence;
@@ -66,6 +71,9 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
   bool _dndActive = false;
 
   DndService get _dnd => widget.dndService ?? const PlatformDndService();
+
+  ScreenWakeService get _wake =>
+      widget.wakeService ?? const PlatformScreenWakeService();
 
   bool get _hasSequence =>
       widget.periodSequence != null && widget.periodSequence!.length > 1;
@@ -125,6 +133,12 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
       }
     });
     unawaited(_syncDnd(refreshAvailability: true));
+    unawaited(_syncWakeLock());
+  }
+
+  Future<void> _syncWakeLock() async {
+    final shouldKeep = widget.keepScreenOn && _isRunning && !_isSaving;
+    await _wake.setKeepScreenOn(shouldKeep);
   }
 
   @override
@@ -132,6 +146,7 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
     _uiTicker?.cancel();
     _transitionTicker?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_wake.setKeepScreenOn(false));
     if (_dndActive) {
       _dndActive = false;
       unawaited(_dnd.restoreDnd());
@@ -232,6 +247,7 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
       _zeroSecondHint = false;
     });
     unawaited(_syncDnd(refreshAvailability: true));
+    unawaited(_syncWakeLock());
   }
 
   Future<void> _finishSequenceDuringTransition() async {
@@ -314,6 +330,7 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
         });
         unawaited(_dnd.restoreDnd());
       }
+      unawaited(_wake.setKeepScreenOn(false));
     } else if (state == AppLifecycleState.resumed) {
       if (_wasAutoPausedOnExit && mounted) {
         setState(() {
@@ -322,6 +339,7 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
         });
       }
       unawaited(_syncDnd(refreshAvailability: true));
+      unawaited(_syncWakeLock());
     }
   }
 
@@ -339,6 +357,7 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
       }
     });
     unawaited(_syncDnd());
+    unawaited(_syncWakeLock());
   }
 
   Future<void> _finishAndSave() async {
@@ -362,6 +381,7 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
       _zeroSecondHint = false;
       _dndActive = false;
     });
+    unawaited(_wake.setKeepScreenOn(false));
     if (shouldRestoreDnd) {
       unawaited(_dnd.restoreDnd());
     }

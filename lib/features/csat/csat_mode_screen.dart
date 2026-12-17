@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/csat_schedule.dart';
 import '../../services/dnd_service.dart';
+import '../../services/screen_wake_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
 import '../../theme/app_tokens.dart';
@@ -28,6 +29,8 @@ class CsatModeScreen extends StatefulWidget {
     required this.dndService,
     required this.onUpdateSettings,
     required this.onSaveCsatSession,
+    this.wakeService,
+    this.keepScreenOn = true,
     this.clock,
     this.initialManualMode = false,
     this.embeddedInTab = false,
@@ -40,6 +43,8 @@ class CsatModeScreen extends StatefulWidget {
   final Future<void> Function(CsatSettings updated) onUpdateSettings;
   final Future<void> Function(CsatPeriod period, int elapsedSeconds)
       onSaveCsatSession;
+  final ScreenWakeService? wakeService;
+  final bool keepScreenOn;
   final DateTime Function()? clock;
   final bool initialManualMode;
   final bool embeddedInTab;
@@ -285,6 +290,8 @@ class _CsatModeScreenState extends State<CsatModeScreen>
           durationMinutes: sequence.first.durationMinutes,
           autoDndEnabled: _settings.autoDndEnabled,
           dndService: widget.dndService,
+          wakeService: widget.wakeService,
+          keepScreenOn: widget.keepScreenOn,
           clock: widget.clock,
           examTitle: examTitle,
           periodSequence: sequence,
@@ -342,6 +349,8 @@ class _CsatModeScreenState extends State<CsatModeScreen>
           durationMinutes: durationMinutes,
           autoDndEnabled: _settings.autoDndEnabled,
           dndService: widget.dndService,
+          wakeService: widget.wakeService,
+          keepScreenOn: widget.keepScreenOn,
           clock: widget.clock,
           onSaveSession: (elapsedSeconds) async {
             await widget.onSaveCsatSession(period, elapsedSeconds);

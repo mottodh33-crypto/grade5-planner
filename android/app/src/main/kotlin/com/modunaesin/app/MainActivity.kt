@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -78,6 +79,17 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun setKeepScreenOn(enabled: Boolean): Boolean {
+        runOnUiThread {
+            if (enabled) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+        return true
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DND_CHANNEL)
@@ -88,6 +100,10 @@ class MainActivity : FlutterActivity() {
                     "openPolicyAccessSettings" -> result.success(openPolicyAccessSettings())
                     "enableDnd" -> result.success(enableDndIfPermitted())
                     "restoreDnd" -> result.success(restoreDndIfManaged())
+                    "setKeepScreenOn" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        result.success(setKeepScreenOn(enabled))
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -95,6 +111,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         restoreDndIfManaged()
+        setKeepScreenOn(false)
         super.onDestroy()
     }
 }

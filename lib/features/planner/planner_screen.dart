@@ -5,7 +5,9 @@ import '../../models/daily_planner_page.dart';
 import '../../models/exam_info.dart';
 import '../../models/exam_session.dart';
 import '../../models/study_subject.dart';
+import '../../models/user_study_profile.dart';
 import '../../services/dnd_service.dart';
+import '../../services/screen_wake_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
 import '../../theme/app_tokens.dart';
@@ -30,7 +32,10 @@ class PlannerScreen extends StatefulWidget {
     required this.dailyFocusSeconds,
     this.clock,
     required this.dndService,
+    this.wakeService,
     required this.autoDndEnabled,
+    this.userProfile = const UserStudyProfile(),
+    this.hasStudyData = false,
     this.themeMode = AppThemeMode.natural,
     this.onToggleThemeMode,
     required this.isLoading,
@@ -47,6 +52,10 @@ class PlannerScreen extends StatefulWidget {
     this.dailyGoalMinutes = 480,
     this.onUpdateDailyGoalMinutes,
     this.onToggleAutoDnd,
+    this.onToggleStrictExitPause,
+    this.onToggleKeepScreenOn,
+    this.onOpenShareCard,
+    this.onOpenSettings,
   });
 
   final List<ExamSession> sessions;
@@ -57,7 +66,10 @@ class PlannerScreen extends StatefulWidget {
   final Map<String, int> dailyFocusSeconds;
   final DateTime Function()? clock;
   final DndService dndService;
+  final ScreenWakeService? wakeService;
   final bool autoDndEnabled;
+  final UserStudyProfile userProfile;
+  final bool hasStudyData;
   final AppThemeMode themeMode;
   final VoidCallback? onToggleThemeMode;
   final bool isLoading;
@@ -78,6 +90,10 @@ class PlannerScreen extends StatefulWidget {
   final int dailyGoalMinutes;
   final Future<void> Function(int minutes)? onUpdateDailyGoalMinutes;
   final Future<void> Function(bool enabled)? onToggleAutoDnd;
+  final Future<void> Function(bool strict)? onToggleStrictExitPause;
+  final Future<void> Function(bool keepOn)? onToggleKeepScreenOn;
+  final VoidCallback? onOpenShareCard;
+  final VoidCallback? onOpenSettings;
 
   @override
   State<PlannerScreen> createState() => _PlannerScreenState();
@@ -140,8 +156,13 @@ class _PlannerScreenState extends State<PlannerScreen> {
           subject: subject,
           clock: widget.clock,
           dndService: widget.dndService,
+          wakeService: widget.wakeService,
           autoDndEnabled: widget.autoDndEnabled,
           onAutoDndChanged: widget.onToggleAutoDnd,
+          strictExitPause: widget.userProfile.strictExitPause,
+          keepScreenOn: widget.userProfile.keepScreenOn,
+          onStrictExitPauseChanged: widget.onToggleStrictExitPause,
+          onKeepScreenOnChanged: widget.onToggleKeepScreenOn,
           onSaveFocus: (elapsedSeconds, segments) => widget.onSaveFocusSession(
             subject,
             elapsedSeconds,
@@ -341,9 +362,18 @@ class _PlannerScreenState extends State<PlannerScreen> {
                           HapticFeedback.lightImpact();
                           widget.onNextDate();
                         },
+                        onOpenShareCard: widget.onOpenShareCard,
+                        onOpenSettings: widget.onOpenSettings,
                         onToggleTheme: widget.onToggleThemeMode,
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 10),
+                      _IdentityStatusBar(
+                        profile: widget.userProfile,
+                        hasUnbackedData: widget.hasStudyData &&
+                            widget.userProfile.lastBackupAt == null,
+                        onOpenSettings: widget.onOpenSettings,
+                      ),
+                      const SizedBox(height: 10),
                       RepaintBoundary(
                         child: PureStudyHeroCard(
                           selectedDateFocusSeconds:
@@ -428,6 +458,8 @@ class _YptTopBar extends StatelessWidget {
     required this.onPrevDate,
     required this.onPickDate,
     required this.onNextDate,
+    this.onOpenShareCard,
+    this.onOpenSettings,
     required this.onToggleTheme,
   });
 
@@ -438,6 +470,8 @@ class _YptTopBar extends StatelessWidget {
   final VoidCallback onPrevDate;
   final VoidCallback onPickDate;
   final VoidCallback onNextDate;
+  final VoidCallback? onOpenShareCard;
+  final VoidCallback? onOpenSettings;
   final VoidCallback? onToggleTheme;
 
   @override
@@ -458,8 +492,8 @@ class _YptTopBar extends StatelessWidget {
             },
             borderRadius: BorderRadius.circular(AppRadius.pill),
             child: Container(
-              height: 34,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              height: 32,
+              padding: const EdgeInsets.symmetric(horizontal: 9),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(AppRadius.pill),
                 border: Border.all(color: palette.border, width: 1),
@@ -470,6 +504,7 @@ class _YptTopBar extends StatelessWidget {
                 key: const Key('d_day_label'),
                 style: AppTextStyles.tabular(
                   AppTextStyles.caption(context).copyWith(
+                    fontSize: 11.5,
                     fontWeight: FontWeight.w700,
                     color: hasExamDate
                         ? palette.primary
@@ -480,7 +515,7 @@ class _YptTopBar extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 4),
         Expanded(
           child: Center(
             child: FittedBox(
@@ -514,7 +549,7 @@ class _YptTopBar extends StatelessWidget {
                         dateText,
                         style: AppTextStyles.tabular(
                           AppTextStyles.bodySemiBold(context).copyWith(
-                            fontSize: 15,
+                            fontSize: 14.5,
                           ),
                         ),
                       ),
@@ -538,14 +573,165 @@ class _YptTopBar extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: 6),
-        if (onToggleTheme != null)
+        if (onOpenShareCard != null) ...<Widget>[
+          const SizedBox(width: 4),
+          _TopIconActionButton(
+            buttonKey: const Key('open_share_card_button'),
+            tooltip: '9:16 공부 인증샷 카드 저장·공유',
+            icon: Icons.ios_share_rounded,
+            onTap: onOpenShareCard!,
+          ),
+        ],
+        if (onOpenSettings != null) ...<Widget>[
+          const SizedBox(width: 4),
+          _TopIconActionButton(
+            buttonKey: const Key('open_settings_sheet_button'),
+            tooltip: '맞춤 트랙 · 타이머 설정 · JSON 백업',
+            icon: Icons.tune_rounded,
+            onTap: onOpenSettings!,
+          ),
+        ],
+        if (onToggleTheme != null) ...<Widget>[
+          const SizedBox(width: 4),
           ThemeModeButton(
             buttonKey: const Key('toggle_theme_button'),
             themeMode: themeMode,
             onPressed: onToggleTheme!,
           ),
+        ],
       ],
+    );
+  }
+}
+
+class _TopIconActionButton extends StatelessWidget {
+  const _TopIconActionButton({
+    required this.buttonKey,
+    required this.tooltip,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final Key buttonKey;
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: palette.surfaceElevated,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: buttonKey,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          child: Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              border: Border.all(color: palette.border, width: 1),
+            ),
+            alignment: Alignment.center,
+            child: Icon(icon, size: 15, color: palette.textBody),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _IdentityStatusBar extends StatelessWidget {
+  const _IdentityStatusBar({
+    required this.profile,
+    required this.hasUnbackedData,
+    this.onOpenSettings,
+  });
+
+  final UserStudyProfile profile;
+  final bool hasUnbackedData;
+  final VoidCallback? onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Material(
+      color: palette.surface.withValues(alpha: 0.72),
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: const Key('identity_status_bar'),
+        onTap: onOpenSettings,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: palette.border, width: 1),
+          ),
+          child: Row(
+            children: <Widget>[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: palette.primaryTint,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                ),
+                child: Text(
+                  profile.track.shortLabel,
+                  style: AppTextStyles.caption(context).copyWith(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: palette.primary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  profile.track.tagline,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.caption(context).copyWith(
+                    fontSize: 11,
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(
+                    hasUnbackedData
+                        ? Icons.backup_outlined
+                        : Icons.verified_user_outlined,
+                    size: 13,
+                    color:
+                        hasUnbackedData ? palette.primary : palette.textMuted,
+                  ),
+                  const SizedBox(width: 3),
+                  Text(
+                    hasUnbackedData ? '백업' : '설정',
+                    style: AppTextStyles.caption(context).copyWith(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: hasUnbackedData
+                          ? palette.primary
+                          : palette.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

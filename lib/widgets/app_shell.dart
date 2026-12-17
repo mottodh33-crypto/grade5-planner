@@ -5,10 +5,13 @@ import '../data/planner_storage.dart';
 import '../features/calculator/calculator_screen.dart';
 import '../features/csat/csat_mode_screen.dart';
 import '../features/focus/focus_timer_screen.dart';
+import '../features/onboarding/onboarding_screen.dart';
 import '../features/planner/planner_screen.dart';
 import '../features/planner/study_planner_hub_screen.dart';
 import '../features/planner/widgets/create_session_sheet.dart';
 import '../features/planner/widgets/weekly_timetable_tab.dart';
+import '../features/settings/study_settings_backup_sheet.dart';
+import '../features/share/study_share_card_sheet.dart';
 import '../models/csat_schedule.dart';
 import '../models/daily_planner_page.dart';
 import '../models/exam_info.dart';
@@ -16,8 +19,10 @@ import '../models/exam_session.dart';
 import '../models/study_log_entry.dart';
 import '../models/study_subject.dart';
 import '../models/university_gpa.dart';
+import '../models/user_study_profile.dart';
 import '../models/weekly_timetable.dart';
 import '../services/dnd_service.dart';
+import '../services/screen_wake_service.dart';
 import '../services/timetable_image_picker.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
@@ -32,20 +37,26 @@ class AppShell extends StatefulWidget {
     super.key,
     required this.storage,
     this.enableMobileAds = true,
+    this.enableOnboarding = false,
     this.clock,
     this.dndService,
+    this.wakeService,
     this.timetableImagePicker,
     this.themeMode = AppThemeMode.natural,
     this.onToggleThemeMode,
+    this.onSyncThemeMode,
   });
 
   final PlannerStorage storage;
   final bool enableMobileAds;
+  final bool enableOnboarding;
   final DateTime Function()? clock;
   final DndService? dndService;
+  final ScreenWakeService? wakeService;
   final TimetableImagePicker? timetableImagePicker;
   final AppThemeMode themeMode;
   final VoidCallback? onToggleThemeMode;
+  final ValueChanged<AppThemeMode>? onSyncThemeMode;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -72,10 +83,21 @@ class _AppShellState extends State<AppShell> {
   int _dailyGoalMinutes = PlannerStorage.defaultDailyGoalMinutes;
   bool _weekStartOnMonday = false;
   DateTime? _journeyStartDate;
+  UserStudyProfile _userProfile = const UserStudyProfile();
+  bool _showOnboardingOverlay = false;
   late DateTime _selectedDate;
   bool _isLoading = true;
 
   DndService get _dndService => widget.dndService ?? const PlatformDndService();
+
+  ScreenWakeService get _wakeService =>
+      widget.wakeService ?? const PlatformScreenWakeService();
+
+  bool get _hasExistingStudyData =>
+      _sessions.any((s) => s.subjects.isNotEmpty) ||
+      _dailyFocusSeconds.values.any((sec) => sec > 0) ||
+      _dailyPages.values.any((p) => !p.isEmpty) ||
+      _studyLogs.isNotEmpty;
 
   DateTime _now() => (widget.clock ?? DateTime.now)();
 
@@ -160,6 +182,7 @@ class _AppShellState extends State<AppShell> {
     final loadedDailyGoalMinutes = await widget.storage.loadDailyGoalMinutes();
     final loadedWeekStartOnMonday = await widget.storage.loadWeekStartOnMonday();
     final loadedJourneyStartDate = await widget.storage.loadJourneyStartDate();
+    final loadedUserProfile = await widget.storage.loadUserStudyProfile();
     if (!mounted) return;
     _commitState(() {
       _sessions = loadedSessions;
@@ -173,6 +196,7 @@ class _AppShellState extends State<AppShell> {
       _dailyGoalMinutes = loadedDailyGoalMinutes;
       _weekStartOnMonday = loadedWeekStartOnMonday;
       _journeyStartDate = loadedJourneyStartDate;
+      _userProfile = loadedUserProfile;
       _isLoading = false;
     });
   }
@@ -487,6 +511,149 @@ class _AppShellState extends State<AppShell> {
     await widget.storage.saveJourneyStartDate(normalized);
   }
 
+  Future<void> _completeOnboarding(OnboardingResult result) async {
+    final updatedProfile = _userProfile.copyWith(
+      track: result.track,
+      goalExamPresetId: result.goalExamPresetId,
+      onboardingCompleted: true,
+    );
+    final updatedCsat =
+        _csatSettings.copyWith(selectedPresetId: result.goalExamPresetId);
+    final updatedTimetable =
+        _weeklyTimetable.selectScope(level: result.track.defaultTimetableLevel);
+    final updatedGoalMinutes = result.dailyGoalMinutes.clamp(30, 960);
+
+    var updatedSession = _activeSession;
+    if (updatedSession.examInfo.title.trim().isEmpty) {
+      updatedSession = updatedSession.copyWith(
+        examInfo: updatedSession.examInfo.copyWith(
+          title: examPresetById(result.goalExamPresetId).name,
+        ),
+      );
+    }
+    if (result.createStarterSubjects && updatedSession.subjects.isEmpty) {
+      final starters = result.track.starterSubjectNames;
+      final createdSubjects = <StudySubject>[
+        for (var i = 0; i < starters.length; i++)
+          StudySubject(
+            id: _nextId('subj_init'),
+            name: starters[i],
+            credits: 4,
+            targetGrade: 2,
+            colorIndex: i % AppHighlighterPalette.presets.length,
+          ),
+      ];
+      updatedSession = updatedSession.copyWith(subjects: createdSubjects);
+    }
+    final updatedSessions = _sessions
+        .map((item) => item.id == updatedSession.id ? updatedSession : item)
+        .toList(growable: false);
+
+    _commitState(() {
+      _userProfile = updatedProfile;
+      _csatSettings = updatedCsat;
+      _weeklyTimetable = updatedTimetable;
+      _dailyGoalMinutes = updatedGoalMinutes;
+      _sessions = updatedSessions;
+      _showOnboardingOverlay = false;
+    });
+
+    await widget.storage.saveUserStudyProfile(updatedProfile);
+    await widget.storage.saveCsatSettings(updatedCsat);
+    await widget.storage.saveWeeklyTimetable(updatedTimetable);
+    await widget.storage.saveDailyGoalMinutes(updatedGoalMinutes);
+    await widget.storage.saveSessions(updatedSessions);
+  }
+
+  Future<void> _skipOnboarding() async {
+    final updatedProfile = _userProfile.copyWith(onboardingCompleted: true);
+    _commitState(() {
+      _userProfile = updatedProfile;
+      _showOnboardingOverlay = false;
+    });
+    await widget.storage.saveUserStudyProfile(updatedProfile);
+  }
+
+  Future<void> _updateStrictExitPause(bool strict) async {
+    final updatedProfile = _userProfile.copyWith(strictExitPause: strict);
+    _commitState(() => _userProfile = updatedProfile);
+    await widget.storage.saveUserStudyProfile(updatedProfile);
+  }
+
+  Future<void> _updateKeepScreenOn(bool keepOn) async {
+    final updatedProfile = _userProfile.copyWith(keepScreenOn: keepOn);
+    _commitState(() => _userProfile = updatedProfile);
+    await widget.storage.saveUserStudyProfile(updatedProfile);
+  }
+
+  Future<String> _exportBackupJson() async {
+    final updatedProfile = _userProfile.copyWith(lastBackupAt: _now());
+    _commitState(() => _userProfile = updatedProfile);
+    await widget.storage.saveUserStudyProfile(updatedProfile);
+    return widget.storage.exportFullBackupJson(now: _now());
+  }
+
+  Future<BackupRestoreResult> _importBackupJson(String rawJson) async {
+    final result = await widget.storage.importFullBackupJson(rawJson);
+    await _loadData();
+    final restoredTheme = await widget.storage.loadAppThemeMode();
+    widget.onSyncThemeMode?.call(restoredTheme);
+    return result;
+  }
+
+  void _openShareCardSheet({
+    StudyShareTemplate initialTemplate = StudyShareTemplate.focusCompare,
+  }) {
+    HapticFeedback.lightImpact();
+    showStudyShareCardSheet(
+      context,
+      selectedDate: _selectedDate,
+      examInfo: _activeSession.examInfo,
+      profile: _userProfile,
+      page: _selectedDailyPage,
+      dailyPages: _dailyPages,
+      selectedDateFocusSeconds: _selectedDateFocusSeconds,
+      dailyFocusSeconds: _dailyFocusSeconds,
+      studyLogs: _studyLogs,
+      subjects: _allSubjectsAcrossSessions,
+      journeyStartDate: _journeyStartDate,
+      initialTemplate: initialTemplate,
+    );
+  }
+
+  void _openSettingsBackupSheet() {
+    HapticFeedback.lightImpact();
+    var totalSubjects = 0;
+    for (final s in _sessions) {
+      totalSubjects += s.subjects.length;
+    }
+    var plannerDays = 0;
+    _dailyPages.forEach((_, page) {
+      if (!page.isEmpty) plannerDays++;
+    });
+    var focusDays = 0;
+    var totalFocusSeconds = 0;
+    _dailyFocusSeconds.forEach((_, sec) {
+      if (sec > 0) {
+        focusDays++;
+        totalFocusSeconds += sec;
+      }
+    });
+    showStudySettingsBackupSheet(
+      context,
+      profile: _userProfile,
+      subjectCount: totalSubjects,
+      plannerDayCount: plannerDays,
+      focusDayCount: focusDays,
+      totalFocusSeconds: totalFocusSeconds,
+      onReopenOnboarding: () => setState(() => _showOnboardingOverlay = true),
+      onToggleStrictExitPause: _updateStrictExitPause,
+      onToggleKeepScreenOn: _updateKeepScreenOn,
+      onExportBackupJson: _exportBackupJson,
+      onImportBackupJson: _importBackupJson,
+    );
+  }
+
   Future<void> _recordCsatSession(
     CsatPeriod period,
     int elapsedSeconds,
@@ -591,7 +758,10 @@ class _AppShellState extends State<AppShell> {
           dailyFocusSeconds: _dailyFocusSeconds,
           clock: widget.clock,
           dndService: _dndService,
+          wakeService: _wakeService,
           autoDndEnabled: _csatSettings.autoDndEnabled,
+          userProfile: _userProfile,
+          hasStudyData: _hasExistingStudyData,
           themeMode: widget.themeMode,
           onToggleThemeMode: widget.onToggleThemeMode,
           isLoading: _isLoading,
@@ -608,11 +778,19 @@ class _AppShellState extends State<AppShell> {
           dailyGoalMinutes: _dailyGoalMinutes,
           onUpdateDailyGoalMinutes: _updateDailyGoalMinutes,
           onToggleAutoDnd: _setAutoDndEnabled,
+          onToggleStrictExitPause: _updateStrictExitPause,
+          onToggleKeepScreenOn: _updateKeepScreenOn,
+          onOpenShareCard: () => _openShareCardSheet(
+            initialTemplate: StudyShareTemplate.focusCompare,
+          ),
+          onOpenSettings: _openSettingsBackupSheet,
         );
       case 1:
         return CsatModeScreen(
           initialSettings: _csatSettings,
           dndService: _dndService,
+          wakeService: _wakeService,
+          keepScreenOn: _userProfile.keepScreenOn,
           clock: widget.clock,
           embeddedInTab: true,
           themeMode: widget.themeMode,
@@ -657,6 +835,14 @@ class _AppShellState extends State<AppShell> {
           onToggleDailyTask: _toggleDailyTask,
           onDeleteDailyTask: _deleteDailyTask,
           onUpdateDailyTimeSlots: _updateDailyTimeSlots,
+          onOpenShareCard: (tabIndex) {
+            final template = tabIndex == 0
+                ? StudyShareTemplate.dailyPlanner
+                : (tabIndex == 1
+                    ? StudyShareTemplate.focusCompare
+                    : StudyShareTemplate.annualJourney);
+            _openShareCardSheet(initialTemplate: template);
+          },
         );
       default:
         return Scaffold(
@@ -697,6 +883,20 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
+    final showOnboarding = !_isLoading &&
+        (_showOnboardingOverlay ||
+            (widget.enableOnboarding &&
+                !_userProfile.onboardingCompleted &&
+                !_hasExistingStudyData));
+    if (showOnboarding) {
+      return OnboardingScreen(
+        initialProfile: _userProfile,
+        existingHasSubjects: _sessions.any((s) => s.subjects.isNotEmpty),
+        onComplete: _completeOnboarding,
+        onSkip: _skipOnboarding,
+      );
+    }
+
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onTap: () {

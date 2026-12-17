@@ -69,6 +69,7 @@ class StudyPlannerHubScreen extends StatefulWidget {
     required this.onToggleDailyTask,
     required this.onDeleteDailyTask,
     required this.onUpdateDailyTimeSlots,
+    this.onOpenShareCard,
   });
 
   final List<ExamSession> sessions;
@@ -107,6 +108,7 @@ class StudyPlannerHubScreen extends StatefulWidget {
   final Future<void> Function(String taskId) onDeleteDailyTask;
   final Future<void> Function(Map<int, String> nextSlotSubjects)
       onUpdateDailyTimeSlots;
+  final void Function(int hubTabIndex)? onOpenShareCard;
 
   @override
   State<StudyPlannerHubScreen> createState() => _StudyPlannerHubScreenState();
@@ -497,6 +499,49 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                             fontSize: 11,
                                             fontWeight: FontWeight.w700,
                                             color: palette.primary,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                if (widget.onOpenShareCard != null) ...<Widget>[
+                                  const SizedBox(width: 4),
+                                  Tooltip(
+                                    message: '공부 인증샷 카드 저장·공유',
+                                    child: Material(
+                                      color: palette.surfaceElevated,
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.pill,
+                                      ),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: InkWell(
+                                        key: const Key(
+                                          'planner_share_card_button',
+                                        ),
+                                        onTap: () => widget.onOpenShareCard!(
+                                          _tab.index,
+                                        ),
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadius.pill,
+                                        ),
+                                        child: Container(
+                                          width: 30,
+                                          height: 30,
+                                          decoration: BoxDecoration(
+                                            borderRadius: BorderRadius.circular(
+                                              AppRadius.pill,
+                                            ),
+                                            border: Border.all(
+                                              color: palette.border,
+                                              width: 1,
+                                            ),
+                                          ),
+                                          alignment: Alignment.center,
+                                          child: Icon(
+                                            Icons.ios_share_rounded,
+                                            size: 14.5,
+                                            color: palette.textBody,
                                           ),
                                         ),
                                       ),

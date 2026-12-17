@@ -13,8 +13,10 @@ import 'package:grade5_planner/models/grade_summary.dart';
 import 'package:grade5_planner/models/study_log_entry.dart';
 import 'package:grade5_planner/models/study_subject.dart';
 import 'package:grade5_planner/models/university_gpa.dart';
+import 'package:grade5_planner/models/user_study_profile.dart';
 import 'package:grade5_planner/models/weekly_timetable.dart';
 import 'package:grade5_planner/services/dnd_service.dart';
+import 'package:grade5_planner/services/screen_wake_service.dart';
 import 'package:grade5_planner/services/timetable_image_picker.dart';
 import 'package:grade5_planner/theme/app_colors.dart';
 import 'package:grade5_planner/utils/focus_time_formatter.dart';
@@ -4201,6 +4203,294 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
+
+  test('UserStudyProfile 직렬화 및 PlannerStorage 전체 JSON 백업/복원(예외 방어 포함)을 검증한다', () async {
+    const profile = UserStudyProfile(
+      track: StudyUserTrack.civilAndCert,
+      goalExamPresetId: 'civil_service',
+      onboardingCompleted: true,
+      strictExitPause: false,
+      keepScreenOn: true,
+    );
+    final restoredProfile = UserStudyProfile.fromJson(profile.toJson());
+    expect(restoredProfile.track, StudyUserTrack.civilAndCert);
+    expect(restoredProfile.goalExamPresetId, 'civil_service');
+    expect(restoredProfile.onboardingCompleted, isTrue);
+    expect(restoredProfile.strictExitPause, isFalse);
+
+    final storageA = PlannerStorage();
+    await storageA.saveUserStudyProfile(profile);
+    await storageA.saveDailyGoalMinutes(360);
+    await storageA.saveDailyFocusSeconds(const <String, int>{'2026-12-16': 1800});
+    await storageA.saveDailyPlannerPages(<String, DailyPlannerPage>{
+      '2026-12-16': const DailyPlannerPage(dateKey: '2026-12-16')
+          .paintLinearRange(12, 14, 'subj_1')
+          .addFocusSlots(<int>[12, 13, 14], 'subj_1'),
+    });
+    await storageA.saveSessions(<ExamSession>[
+      ExamSession(
+        id: 'session_b',
+        examInfo: ExamInfo(title: '국가직 9급'),
+        subjects: const <StudySubject>[
+          StudySubject(id: 'subj_1', name: '행정학', credits: 4, targetGrade: 1),
+        ],
+      ),
+    ]);
+    await storageA.saveActiveSessionId('session_b');
+
+    final exportedJson = await storageA.exportFullBackupJson(
+      now: DateTime(2026, 12, 16, 21, 0),
+    );
+
+    // 빈 저장소에 복원
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final storageB = PlannerStorage();
+    final result = await storageB.importFullBackupJson(exportedJson);
+    expect(result.sessionCount, 1);
+    expect(result.subjectCount, 1);
+    expect(result.plannerDayCount, 1);
+    expect(result.totalFocusSeconds, 1800);
+
+    final loadedProfile = await storageB.loadUserStudyProfile();
+    expect(loadedProfile.track, StudyUserTrack.civilAndCert);
+    expect(loadedProfile.strictExitPause, isFalse);
+    final loadedPages = await storageB.loadDailyPlannerPages();
+    expect(loadedPages['2026-12-16']!.slotSubjects.length, 3);
+    expect(loadedPages['2026-12-16']!.focusSlots.length, 3);
+    expect(await storageB.loadDailyGoalMinutes(), 360);
+
+    // 잘못된 JSON 입력 시 기존 데이터를 손상시키지 않고 FormatException 발생
+    await expectLater(
+      storageB.importFullBackupJson('{"not_valid": true}'),
+      throwsA(isA<FormatException>()),
+    );
+    expect(await storageB.loadDailyGoalMinutes(), 360);
+  });
+
+  testWidgets('10초 맞춤 온보딩으로 트랙·시험·목표·기본 과목이 자동 세팅되고 재실행 시 생략된다 (360px)', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      const Grade5PlannerApp(enableMobileAds: false, enableOnboarding: true),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('onboarding_screen')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 1단계: 공시 · 전문직 · 자격증 선택 후 다음
+    await tester.ensureVisible(
+      find.byKey(const Key('onboarding_track_civilAndCert')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('onboarding_track_civilAndCert')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('onboarding_next_button')));
+    await tester.pumpAndSettle();
+
+    // 2단계: 공무원 + 8시간(480) + 기본 과목 유지 -> 시작하기
+    await tester.ensureVisible(
+      find.byKey(const Key('onboarding_preset_civil_service')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('onboarding_preset_civil_service')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('onboarding_complete_button')));
+    await tester.pumpAndSettle();
+
+    // 온보딩 종료 -> 순공 탭에 트랙 배지 및 자동 생성 기본 과목 확인
+    expect(find.byKey(const Key('onboarding_screen')), findsNothing);
+    expect(find.byKey(const Key('identity_status_bar')), findsOneWidget);
+    expect(find.text('공시·자격증'), findsOneWidget);
+    expect(find.text('전공 필수'), findsOneWidget);
+    expect(find.text('기출 풀이'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 시험 탭 -> 공무원 시간표 연동 확인
+    await _goBottomTab(tester, '시험');
+    expect(find.textContaining('공무원'), findsWidgets);
+
+    // 앱 재실행 시 온보딩이 다시 뜨지 않음
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        key: UniqueKey(),
+        enableMobileAds: false,
+        enableOnboarding: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('onboarding_screen')), findsNothing);
+  });
+
+  testWidgets('순공 타이머의 화면 유지(Wakelock), 절전 연속 측정 모드, 순수 블랙 OLED 시계를 검증한다 (360px)', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final fakeWake = _FakeScreenWakeService();
+    var fakeNow = DateTime(2026, 12, 16, 14, 0, 0);
+    DateTime clock() => fakeNow;
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        enableMobileAds: false,
+        clock: clock,
+        wakeService: fakeWake,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 자유 순공 타이머 시작 -> Wakelock ON 확인
+    await tester.ensureVisible(find.byKey(const Key('hero_quick_focus_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('hero_quick_focus_button')));
+    await tester.pumpAndSettle();
+    expect(fakeWake.calls.last, isTrue);
+
+    // 엄격 집중 -> 절전 측정 모드로 전환
+    await tester.tap(find.byKey(const Key('focus_strict_mode_toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('절전 측정'), findsOneWidget);
+
+    // 백그라운드(paused) 10분 경과 후 resumed -> 자동 일시정지 없이 00:10:00 유지
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    fakeNow = fakeNow.add(const Duration(minutes: 10));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('auto_paused_banner')), findsNothing);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('focus_timer_display'))).data,
+      '00:10:00',
+    );
+
+    // 절전 블랙 OLED 책상 시계 진입 및 탭으로 복귀
+    await tester.tap(find.byKey(const Key('focus_oled_clock_toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('focus_oled_clock_surface')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('focus_timer_display'))).data,
+      '00:10:00',
+    );
+    await tester.tap(find.byKey(const Key('focus_oled_clock_surface')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('focus_oled_clock_surface')), findsNothing);
+
+    // 종료 및 저장 -> Wakelock OFF 확인
+    await tester.tap(find.byKey(const Key('focus_finish_save_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('focus_complete_confirm_button')));
+    await tester.pumpAndSettle();
+    expect(fakeWake.lastEnabled, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('9:16 공부 인증샷 카드(3종 템플릿·비율 전환·복사) 및 설정·백업/복원 시트를 360px 3종 테마에서 검증한다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
+    await tester.pumpAndSettle();
+
+    // 1) 상단 공유 아이콘 -> 9:16 인증샷 카드 시트 열기 & 템플릿/비율 전환
+    await tester.tap(find.byKey(const Key('open_share_card_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('study_share_card_sheet')), findsOneWidget);
+    expect(find.text('모두의 시험'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('share_tpl_daily')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('share_tpl_annual')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('share_ratio_feed')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('share_copy_text_button')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // 시트 닫기
+    await tester.ensureVisible(find.byIcon(Icons.close).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.close).first);
+    await tester.pumpAndSettle();
+
+    // 2) 설정·백업 시트 열기 -> 백업 코드 복사 & 잘못된 JSON 복원 오류 표출 확인
+    await tester.tap(find.byKey(const Key('open_settings_sheet_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('study_settings_backup_sheet')), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('backup_copy_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('backup_copy_button')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(
+      find.byKey(const Key('backup_restore_open_button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('backup_restore_open_button')));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(
+      find.byKey(const Key('backup_restore_input')),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('backup_restore_input')),
+      '{"invalid": true}',
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('backup_restore_confirm_button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('backup_restore_confirm_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('backup_restore_error')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 시트 닫고 3종 테마(내츄럴 -> 화이트 -> 블랙) 무오버플로우 확인
+    await tester.ensureVisible(find.byIcon(Icons.close).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.close).first);
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byKey(const Key('toggle_theme_button')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+  });
+}
+
+class _FakeScreenWakeService implements ScreenWakeService {
+  final List<bool> calls = <bool>[];
+  bool lastEnabled = false;
+
+  @override
+  Future<void> setKeepScreenOn(bool enabled) async {
+    calls.add(enabled);
+    lastEnabled = enabled;
+  }
 }
 
 class _FakeTimetableImagePicker implements TimetableImagePicker {

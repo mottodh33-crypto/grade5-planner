@@ -9,8 +9,28 @@ import '../models/exam_session.dart';
 import '../models/study_log_entry.dart';
 import '../models/study_subject.dart';
 import '../models/university_gpa.dart';
+import '../models/user_study_profile.dart';
 import '../models/weekly_timetable.dart';
 import '../theme/app_colors.dart';
+
+/// 전체 JSON 백업 복원 결과 요약.
+class BackupRestoreResult {
+  const BackupRestoreResult({
+    required this.sessionCount,
+    required this.subjectCount,
+    required this.plannerDayCount,
+    required this.focusDayCount,
+    required this.totalFocusSeconds,
+    this.exportedAt,
+  });
+
+  final int sessionCount;
+  final int subjectCount;
+  final int plannerDayCount;
+  final int focusDayCount;
+  final int totalFocusSeconds;
+  final DateTime? exportedAt;
+}
 
 /// 기기 내 로컬 저장소(SharedPreferences) 전용 플래너·성적·공부 기록 저장소.
 class PlannerStorage {
@@ -35,6 +55,7 @@ class PlannerStorage {
   static const String dailyGoalMinutesKey = 'daily_focus_goal_minutes_v1';
   static const String weekStartOnMondayKey = 'week_start_on_monday_v1';
   static const String journeyStartDateKey = 'rgb_journey_start_date_v1';
+  static const String userProfileKey = 'user_study_profile_v1';
 
   static const String defaultSessionId = 'session_default';
   static const int defaultDailyGoalMinutes = 480;
@@ -414,5 +435,242 @@ class PlannerStorage {
     final m = date.month.toString().padLeft(2, '0');
     final d = date.day.toString().padLeft(2, '0');
     await prefs.setString(journeyStartDateKey, '${date.year}-$m-$d');
+  }
+
+  Future<UserStudyProfile> loadUserStudyProfile() async {
+    final prefs = await _prefs();
+    final raw = prefs.getString(userProfileKey);
+    if (raw == null || raw.isEmpty) {
+      return const UserStudyProfile();
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        return UserStudyProfile.fromJson(decoded);
+      }
+      if (decoded is Map) {
+        return UserStudyProfile.fromJson(Map<String, dynamic>.from(decoded));
+      }
+    } catch (_) {
+      // 손상된 로컬 프로필이 있더라도 기본 프로필로 복구한다.
+    }
+    return const UserStudyProfile();
+  }
+
+  Future<void> saveUserStudyProfile(UserStudyProfile profile) async {
+    final prefs = await _prefs();
+    await prefs.setString(userProfileKey, jsonEncode(profile.toJson()));
+  }
+
+  /// 앱의 모든 로컬 데이터를 단일 JSON 문자열로 백업한다.
+  Future<String> exportFullBackupJson({DateTime? now}) async {
+    final sessions = await loadSessions();
+    final activeSessionId = await loadActiveSessionId(sessions);
+    final studyLogs = await loadStudyLogs();
+    final dailyFocusSeconds = await loadDailyFocusSeconds();
+    final dailyPages = await loadDailyPlannerPages();
+    final csatSettings = await loadCsatSettings();
+    final universityGpa = await loadUniversityGpa();
+    final weeklyTimetable = await loadWeeklyTimetable();
+    final dailyGoalMinutes = await loadDailyGoalMinutes();
+    final weekStartOnMonday = await loadWeekStartOnMonday();
+    final journeyStartDate = await loadJourneyStartDate();
+    final themeMode = await loadAppThemeMode();
+    final userProfile = await loadUserStudyProfile();
+
+    String? formattedJourneyStart;
+    if (journeyStartDate != null) {
+      final m = journeyStartDate.month.toString().padLeft(2, '0');
+      final d = journeyStartDate.day.toString().padLeft(2, '0');
+      formattedJourneyStart = '${journeyStartDate.year}-$m-$d';
+    }
+
+    final encodedPages = <String, dynamic>{};
+    dailyPages.forEach((key, page) {
+      if (!page.isEmpty) {
+        encodedPages[key] = page.toJson();
+      }
+    });
+
+    final payload = <String, dynamic>{
+      'schemaVersion': 1,
+      'app': 'modu_exam',
+      'exportedAt': (now ?? DateTime.now()).toIso8601String(),
+      'data': <String, dynamic>{
+        'sessions': sessions.map((s) => s.toJson()).toList(growable: false),
+        'activeSessionId': activeSessionId,
+        'studyLogs': studyLogs.map((l) => l.toJson()).toList(growable: false),
+        'dailyFocusSeconds': dailyFocusSeconds,
+        'dailyPlannerPages': encodedPages,
+        'csatSettings': csatSettings.toJson(),
+        'universityGpa': universityGpa.toJson(),
+        'weeklyTimetable': weeklyTimetable.toJson(),
+        'dailyGoalMinutes': dailyGoalMinutes,
+        'weekStartOnMonday': weekStartOnMonday,
+        'journeyStartDate': formattedJourneyStart,
+        'themeMode': themeMode.storageValue,
+        'userProfile': userProfile.toJson(),
+      },
+    };
+    return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+
+  /// JSON 백업 문자열을 검증·파싱한 뒤 모든 로컬 저장소를 원자적으로 복원한다.
+  Future<BackupRestoreResult> importFullBackupJson(String rawJson) async {
+    final trimmed = rawJson.trim();
+    if (trimmed.isEmpty) {
+      throw const FormatException('백업 코드를 먼저 입력해 주세요.');
+    }
+
+    final Object? decodedRaw;
+    try {
+      decodedRaw = jsonDecode(trimmed);
+    } catch (_) {
+      throw const FormatException('JSON 형식이 올바르지 않습니다.');
+    }
+
+    if (decodedRaw is! Map) {
+      throw const FormatException('유효한 모두의 시험 백업 데이터가 아닙니다.');
+    }
+    final root = Map<String, dynamic>.from(decodedRaw);
+    if (root['app'] != 'modu_exam' ||
+        root['schemaVersion'] is! num ||
+        root['data'] is! Map) {
+      throw const FormatException('모두의 시험 백업 파일 형식이 아닙니다.');
+    }
+    final schemaVersion = (root['schemaVersion'] as num).toInt();
+    if (schemaVersion < 1) {
+      throw const FormatException('지원하지 않는 백업 버전입니다.');
+    }
+
+    final data = Map<String, dynamic>.from(root['data'] as Map);
+    final rawSessions = data['sessions'];
+    if (rawSessions is! List || rawSessions.isEmpty) {
+      throw const FormatException('백업 데이터에 시험 세션 정보가 없습니다.');
+    }
+    final sessions = rawSessions
+        .whereType<Map>()
+        .map((item) => ExamSession.fromJson(Map<String, dynamic>.from(item)))
+        .where((s) => s.id.isNotEmpty)
+        .toList(growable: false);
+    if (sessions.isEmpty) {
+      throw const FormatException('복원할 수 있는 유효한 시험 데이터가 없습니다.');
+    }
+
+    final rawActiveId = data['activeSessionId'] as String?;
+    final activeSessionId =
+        (rawActiveId != null && sessions.any((s) => s.id == rawActiveId))
+            ? rawActiveId
+            : sessions.first.id;
+
+    final rawLogs = data['studyLogs'];
+    final studyLogs = rawLogs is List
+        ? rawLogs
+            .whereType<Map>()
+            .map(
+              (item) => StudyLogEntry.fromJson(Map<String, dynamic>.from(item)),
+            )
+            .where((entry) => entry.id.isNotEmpty)
+            .toList(growable: false)
+        : const <StudyLogEntry>[];
+
+    final dailyFocusSeconds = <String, int>{};
+    final rawFocus = data['dailyFocusSeconds'];
+    if (rawFocus is Map) {
+      rawFocus.forEach((key, value) {
+        if (key is String && key.isNotEmpty && value is num) {
+          final sec = value.toInt();
+          if (sec > 0) dailyFocusSeconds[key] = sec;
+        }
+      });
+    }
+
+    final dailyPages = <String, DailyPlannerPage>{};
+    final rawPages = data['dailyPlannerPages'];
+    if (rawPages is Map) {
+      rawPages.forEach((key, value) {
+        if (key is String && key.isNotEmpty && value is Map) {
+          final page = DailyPlannerPage.fromJson(
+            Map<String, dynamic>.from(value),
+            fallbackDateKey: key,
+          );
+          if (!page.isEmpty) {
+            dailyPages[key] = page;
+          }
+        }
+      });
+    }
+
+    final rawCsat = data['csatSettings'];
+    final csatSettings = rawCsat is Map
+        ? CsatSettings.fromJson(Map<String, dynamic>.from(rawCsat))
+        : const CsatSettings();
+
+    final rawGpa = data['universityGpa'];
+    final universityGpa = rawGpa is Map
+        ? UniversityGpaData.fromJson(Map<String, dynamic>.from(rawGpa))
+        : const UniversityGpaData();
+
+    final rawTimetable = data['weeklyTimetable'];
+    final weeklyTimetable = rawTimetable is Map
+        ? WeeklyTimetableStore.fromJson(Map<String, dynamic>.from(rawTimetable))
+        : const WeeklyTimetableStore();
+
+    final dailyGoalMinutes =
+        ((data['dailyGoalMinutes'] as num?)?.toInt() ?? defaultDailyGoalMinutes)
+            .clamp(30, 960);
+    final weekStartOnMonday = (data['weekStartOnMonday'] as bool?) ?? false;
+
+    DateTime? journeyStartDate;
+    final rawJourney = data['journeyStartDate'] as String?;
+    if (rawJourney != null && rawJourney.isNotEmpty) {
+      final parts = rawJourney.split('-');
+      if (parts.length == 3) {
+        final y = int.tryParse(parts[0]);
+        final m = int.tryParse(parts[1]);
+        final d = int.tryParse(parts[2]);
+        if (y != null && m != null && d != null) {
+          journeyStartDate = DateTime(y, m, d);
+        }
+      }
+    }
+
+    final themeMode = AppThemeModeX.fromStorage(data['themeMode'] as String?);
+    final rawProfile = data['userProfile'];
+    final userProfile = rawProfile is Map
+        ? UserStudyProfile.fromJson(Map<String, dynamic>.from(rawProfile))
+        : const UserStudyProfile(onboardingCompleted: true);
+
+    await saveSessions(sessions);
+    await saveActiveSessionId(activeSessionId);
+    await saveStudyLogs(studyLogs);
+    await saveDailyFocusSeconds(dailyFocusSeconds);
+    await saveDailyPlannerPages(dailyPages);
+    await saveCsatSettings(csatSettings);
+    await saveUniversityGpa(universityGpa);
+    await saveWeeklyTimetable(weeklyTimetable);
+    await saveDailyGoalMinutes(dailyGoalMinutes);
+    await saveWeekStartOnMonday(weekStartOnMonday);
+    await saveJourneyStartDate(journeyStartDate);
+    await saveAppThemeMode(themeMode);
+    await saveUserStudyProfile(userProfile);
+
+    var totalSubjects = 0;
+    for (final session in sessions) {
+      totalSubjects += session.subjects.length;
+    }
+    var totalFocusSeconds = 0;
+    for (final sec in dailyFocusSeconds.values) {
+      if (sec > 0) totalFocusSeconds += sec;
+    }
+    final exportedAtRaw = root['exportedAt'] as String?;
+    return BackupRestoreResult(
+      sessionCount: sessions.length,
+      subjectCount: totalSubjects,
+      plannerDayCount: dailyPages.length,
+      focusDayCount: dailyFocusSeconds.length,
+      totalFocusSeconds: totalFocusSeconds,
+      exportedAt: exportedAtRaw != null ? DateTime.tryParse(exportedAtRaw) : null,
+    );
   }
 }

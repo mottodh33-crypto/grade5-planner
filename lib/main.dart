@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'data/planner_storage.dart';
 import 'services/ad_service.dart';
 import 'services/dnd_service.dart';
+import 'services/screen_wake_service.dart';
 import 'services/timetable_image_picker.dart';
 import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
@@ -14,7 +15,7 @@ import 'widgets/app_shell.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeMobileAds();
-  runApp(const Grade5PlannerApp());
+  runApp(const Grade5PlannerApp(enableOnboarding: true));
 }
 
 /// 모두의 시험 루트 위젯 (내츄럴 기본 · 화이트 · 블랙 3종 테마 전환 지원).
@@ -23,8 +24,10 @@ class Grade5PlannerApp extends StatefulWidget {
     super.key,
     this.storage,
     this.enableMobileAds = true,
+    this.enableOnboarding = false,
     this.clock,
     this.dndService,
+    this.wakeService,
     this.timetableImagePicker,
     this.initialThemeMode,
     this.initialIsDarkMode,
@@ -32,8 +35,10 @@ class Grade5PlannerApp extends StatefulWidget {
 
   final PlannerStorage? storage;
   final bool enableMobileAds;
+  final bool enableOnboarding;
   final DateTime Function()? clock;
   final DndService? dndService;
+  final ScreenWakeService? wakeService;
   final TimetableImagePicker? timetableImagePicker;
   final AppThemeMode? initialThemeMode;
   final bool? initialIsDarkMode;
@@ -91,11 +96,18 @@ class _Grade5PlannerAppState extends State<Grade5PlannerApp> {
       home: AppShell(
         storage: _storage,
         enableMobileAds: widget.enableMobileAds,
+        enableOnboarding: widget.enableOnboarding,
         clock: widget.clock,
         dndService: widget.dndService,
+        wakeService: widget.wakeService,
         timetableImagePicker: widget.timetableImagePicker,
         themeMode: _themeMode,
         onToggleThemeMode: _toggleThemeMode,
+        onSyncThemeMode: (mode) {
+          if (_themeMode != mode && mounted) {
+            setState(() => _themeMode = mode);
+          }
+        },
       ),
     );
   }
