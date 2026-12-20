@@ -13,6 +13,7 @@ import '../../theme/app_tokens.dart';
 import '../../utils/focus_time_formatter.dart';
 import '../../widgets/flat_card.dart';
 import '../../widgets/focus_pin_info_dialog.dart';
+import '../../widgets/ios_dnd_guide_sheet.dart';
 
 /// 한 번의 일시정지 없이 연속 집중한 시작·종료 시각 구간.
 class FocusTimeSegment {
@@ -1119,6 +1120,8 @@ class _FocusDndBanner extends StatelessWidget {
     final String message;
     final bool highlightBorder;
     final bool showPermissionAction;
+    final bool showIosGuideAction =
+        autoDndEnabled && availability == DndAvailability.unsupported;
 
     if (!autoDndEnabled) {
       message = '방해금지 자동 전환이 꺼져 있습니다';
@@ -1245,6 +1248,55 @@ class _FocusDndBanner extends StatelessWidget {
                         color: palette.primary,
                       ),
                     ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          if (showIosGuideAction) ...<Widget>[
+            const SizedBox(height: AppSpacing.innerGap),
+            Material(
+              color: palette.primaryTint,
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              clipBehavior: Clip.hardEdge,
+              child: InkWell(
+                key: const Key('focus_ios_dnd_guide_button'),
+                onTap: () => showIosAutoDndGuideSheet(context),
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                    border: Border.all(
+                      color: palette.primary.withValues(alpha: 0.4),
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(
+                        Icons.phone_iphone_rounded,
+                        size: 13,
+                        color: palette.primary,
+                      ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          '아이폰(iOS) 자동 방해금지 10초 설정 가이드',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.caption(context).copyWith(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: palette.primary,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

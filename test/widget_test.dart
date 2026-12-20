@@ -5749,6 +5749,61 @@ void main() {
     expect(find.byKey(const Key('study_share_card_sheet')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('iOS/미지원 환경에서 자동 방해금지 10초 설정 가이드 시트가 시험 탭과 순공 타이머에서 정상 열린다 (360px)', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final fakeDnd = _FakeDndService(DndAvailability.unsupported);
+    await tester.pumpWidget(
+      Grade5PlannerApp(enableMobileAds: false, dndService: fakeDnd),
+    );
+    await tester.pumpAndSettle();
+
+    // 1) 시험 탭 설정 카드의 iOS 가이드 버튼
+    await _goBottomTab(tester, '시험');
+    final csatGuideBtn = find.byKey(const Key('csat_ios_dnd_guide_button'));
+    await tester.ensureVisible(csatGuideBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(csatGuideBtn);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('ios_dnd_guide_sheet')), findsOneWidget);
+    expect(find.text('아이폰(iOS) 자동 방해금지 10초 설정'), findsOneWidget);
+    expect(find.textContaining('단축어'), findsWidgets);
+    expect(find.textContaining('즉시 실행'), findsOneWidget);
+    expect(find.textContaining('집중 모드 설정'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('ios_dnd_guide_confirm_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ios_dnd_guide_confirm_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ios_dnd_guide_sheet')), findsNothing);
+
+    // 2) 순공 타이머 상단 배너의 iOS 가이드 버튼
+    await _goBottomTab(tester, '순공');
+    await tester.ensureVisible(find.byKey(const Key('hero_quick_focus_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('hero_quick_focus_button')));
+    await tester.pumpAndSettle();
+
+    final focusGuideBtn = find.byKey(const Key('focus_ios_dnd_guide_button'));
+    expect(focusGuideBtn, findsOneWidget);
+    await tester.tap(focusGuideBtn);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ios_dnd_guide_sheet')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('ios_dnd_guide_close_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ios_dnd_guide_sheet')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _FakeScreenshotListenerService implements ScreenshotListenerService {

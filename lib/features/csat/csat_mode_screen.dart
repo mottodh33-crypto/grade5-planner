@@ -12,6 +12,7 @@ import '../../theme/app_text_styles.dart';
 import '../../theme/app_tokens.dart';
 import '../../utils/focus_time_formatter.dart';
 import '../../widgets/flat_card.dart';
+import '../../widgets/ios_dnd_guide_sheet.dart';
 import '../../widgets/pressable_scale.dart';
 import '../../widgets/progress_bar.dart';
 import '../../widgets/segmented_pill_bar.dart';
@@ -1194,6 +1195,25 @@ class _CsatDndSettingsCard extends StatelessWidget {
                 key: const Key('csat_dnd_permission_button'),
                 onPressed: onOpenSettings,
                 child: const Text('방해금지 권한 허용하기'),
+              ),
+            ),
+          ],
+          if (autoDndEnabled &&
+              availability == DndAvailability.unsupported) ...<Widget>[
+            const SizedBox(height: AppSpacing.innerGap),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: const Key('csat_ios_dnd_guide_button'),
+                onPressed: () => showIosAutoDndGuideSheet(context),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, AppSpacing.buttonMinHeight),
+                ),
+                icon: const Icon(Icons.phone_iphone_rounded, size: 17),
+                label: const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('아이폰(iOS) 자동 방해금지 10초 설정 가이드'),
+                ),
               ),
             ),
           ],

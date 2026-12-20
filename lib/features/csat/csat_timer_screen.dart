@@ -14,6 +14,7 @@ import '../../theme/app_tokens.dart';
 import '../../utils/focus_time_formatter.dart';
 import '../../widgets/flat_card.dart';
 import '../../widgets/focus_pin_info_dialog.dart';
+import '../../widgets/ios_dnd_guide_sheet.dart';
 import '../../widgets/progress_bar.dart';
 
 /// 공식 시험 교시별 카운트다운, 1교시→마지막교시 자동 연속 실행, 고사실 가상 시계, 예비령 알림,
@@ -1160,6 +1161,8 @@ class _CsatDndBanner extends StatelessWidget {
     final String message;
     final bool highlightBorder;
     final bool showPermissionAction;
+    final bool showIosGuideAction =
+        autoDndEnabled && availability == DndAvailability.unsupported;
 
     if (!autoDndEnabled) {
       message = '방해금지 자동 전환이 꺼져 있습니다';
@@ -1229,6 +1232,33 @@ class _CsatDndBanner extends StatelessWidget {
                   child: Text(
                     '권한 설정',
                     style: AppTextStyles.caption(context).copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: palette.primary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          if (showIosGuideAction) ...<Widget>[
+            const SizedBox(width: 8),
+            Material(
+              color: palette.primaryTint,
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              clipBehavior: Clip.hardEdge,
+              child: InkWell(
+                key: const Key('csat_timer_ios_dnd_guide_button'),
+                onTap: () => showIosAutoDndGuideSheet(context),
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  child: Text(
+                    'iOS 설정 가이드',
+                    style: AppTextStyles.caption(context).copyWith(
+                      fontSize: 11,
                       fontWeight: FontWeight.w700,
                       color: palette.primary,
                     ),
