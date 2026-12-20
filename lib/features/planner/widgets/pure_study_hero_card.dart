@@ -31,6 +31,7 @@ class PureStudyHeroCard extends StatelessWidget {
     required this.onEditDailyGoal,
     required this.onQuickStartFocus,
     this.onOpenShareCard,
+    this.onOpenFullCapture,
   });
 
   final int selectedDateFocusSeconds;
@@ -49,6 +50,7 @@ class PureStudyHeroCard extends StatelessWidget {
   final VoidCallback onEditDailyGoal;
   final VoidCallback onQuickStartFocus;
   final VoidCallback? onOpenShareCard;
+  final VoidCallback? onOpenFullCapture;
 
   @override
   Widget build(BuildContext context) {
@@ -115,7 +117,55 @@ class PureStudyHeroCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
+              if (onOpenFullCapture != null) ...<Widget>[
+                const SizedBox(width: 6),
+                Material(
+                  color: palette.surfaceElevated,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  clipBehavior: Clip.hardEdge,
+                  child: InkWell(
+                    key: const Key('open_full_capture_button'),
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      onOpenFullCapture!();
+                    },
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                        border: Border.all(
+                          color: palette.border,
+                          width: 1,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            Icons.screenshot_rounded,
+                            size: 11,
+                            color: palette.textBody,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            '전체 캡처',
+                            style: AppTextStyles.caption(context).copyWith(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: palette.textBody,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(width: 6),
               Material(
                 color: palette.primaryTint,
                 borderRadius: BorderRadius.circular(AppRadius.pill),

@@ -40,3 +40,26 @@ Future<ShareCardOutcome> shareOrSaveStudyCardPng(
       ? ShareCardOutcome.downloadedFile
       : ShareCardOutcome.fallbackPreview;
 }
+
+/// 웹 환경에서는 목적지별로 Web Share API 또는 PNG 직접 다운로드를 사용한다.
+Future<ShareCardOutcome> shareStudyCardPngWithDestination(
+  Uint8List bytes, {
+  required String fileName,
+  required String caption,
+  required ShareCardDestination destination,
+}) async {
+  switch (destination) {
+    case ShareCardDestination.saveImage:
+      final downloaded = await downloadTimetablePng(bytes, fileName);
+      return downloaded
+          ? ShareCardOutcome.downloadedFile
+          : ShareCardOutcome.fallbackPreview;
+    case ShareCardDestination.instagramStory:
+    case ShareCardDestination.systemShare:
+      return shareOrSaveStudyCardPng(
+        bytes,
+        fileName: fileName,
+        caption: caption,
+      );
+  }
+}

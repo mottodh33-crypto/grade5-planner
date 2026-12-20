@@ -52,6 +52,7 @@ Future<void> showStudyShareCardSheet(
   DateTime? journeyStartDate,
   StudyShareTemplate initialTemplate = StudyShareTemplate.focusCompare,
   StudyCardPngSharer? pngSharer,
+  VoidCallback? onOpenFullCapture,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -70,6 +71,7 @@ Future<void> showStudyShareCardSheet(
       journeyStartDate: journeyStartDate,
       initialTemplate: initialTemplate,
       pngSharer: pngSharer,
+      onOpenFullCapture: onOpenFullCapture,
     ),
   );
 }
@@ -88,6 +90,7 @@ class _StudyShareCardSheet extends StatefulWidget {
     this.journeyStartDate,
     required this.initialTemplate,
     this.pngSharer,
+    this.onOpenFullCapture,
   });
 
   final DateTime selectedDate;
@@ -102,6 +105,7 @@ class _StudyShareCardSheet extends StatefulWidget {
   final DateTime? journeyStartDate;
   final StudyShareTemplate initialTemplate;
   final StudyCardPngSharer? pngSharer;
+  final VoidCallback? onOpenFullCapture;
 
   @override
   State<_StudyShareCardSheet> createState() => _StudyShareCardSheetState();
@@ -213,6 +217,13 @@ class _StudyShareCardSheetState extends State<_StudyShareCardSheet> {
       if (!mounted) return;
 
       switch (outcome) {
+        case ShareCardOutcome.sharedInstagramStory:
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('인스타그램 스토리 편집 화면으로 보냈어요!'),
+              duration: Duration(seconds: 2),
+            ),
+          );
         case ShareCardOutcome.sharedNative:
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -326,6 +337,49 @@ class _StudyShareCardSheetState extends State<_StudyShareCardSheet> {
                       style: AppTextStyles.title(context),
                     ),
                   ),
+                  if (widget.onOpenFullCapture != null) ...<Widget>[
+                    Material(
+                      color: palette.primaryTint,
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      clipBehavior: Clip.hardEdge,
+                      child: InkWell(
+                        key: const Key('open_full_capture_from_card_sheet'),
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          final callback = widget.onOpenFullCapture!;
+                          Navigator.of(context).pop();
+                          callback();
+                        },
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Icon(
+                                Icons.screenshot_rounded,
+                                size: 13,
+                                color: palette.primary,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                '순공 전체 캡처',
+                                style: AppTextStyles.caption(context).copyWith(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: palette.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                  ],
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
                     icon: Icon(Icons.close, color: palette.textSecondary),

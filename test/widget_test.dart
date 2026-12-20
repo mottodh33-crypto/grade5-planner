@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -20,13 +21,16 @@ import 'package:grade5_planner/models/weekly_timetable.dart';
 import 'package:grade5_planner/services/dnd_service.dart';
 import 'package:grade5_planner/services/focus_lock_service.dart';
 import 'package:grade5_planner/services/screen_wake_service.dart';
+import 'package:grade5_planner/services/screenshot_listener_service.dart';
 import 'package:grade5_planner/services/study_card_sharer.dart';
 import 'package:grade5_planner/services/timetable_image_picker.dart';
 import 'package:grade5_planner/theme/app_colors.dart';
+import 'package:grade5_planner/theme/app_theme.dart';
 import 'package:grade5_planner/theme/app_tokens.dart';
 import 'package:grade5_planner/utils/focus_time_formatter.dart';
 import 'package:grade5_planner/utils/yearly_rgb_palette.dart';
 import 'package:grade5_planner/widgets/animated_bottom_nav_bar.dart';
+import 'package:grade5_planner/widgets/app_shell.dart';
 import 'package:grade5_planner/widgets/pressable_scale.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -5521,6 +5525,220 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
   });
+
+  testWidgets('스크린샷 감지 시 중복 없이 다크 공유하기 시트가 열리고 6개 과목 전체를 렌더링한다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final fixedNow = DateTime(2026, 12, 21, 9, 0);
+    final prefs = await SharedPreferences.getInstance();
+    final storage = PlannerStorage(preferences: prefs);
+    final subjects = <StudySubject>[
+      for (var i = 0; i < 6; i++)
+        StudySubject(
+          id: 'cap_sub_$i',
+          name: '캡처과목${i + 1}',
+          credits: 3,
+          targetGrade: 1,
+          colorIndex: i,
+          focusSeconds: (6 - i) * 1800,
+        ),
+    ];
+    await storage.saveSessions(<ExamSession>[
+      ExamSession(
+        id: PlannerStorage.defaultSessionId,
+        examInfo: ExamInfo(title: '수능 대비', examDate: DateTime(2027, 11, 18)),
+        subjects: subjects,
+      ),
+    ]);
+    await storage.saveDailyFocusSeconds(const <String, int>{
+      '2026-12-21': 18000,
+    });
+
+    final fakeListener = _FakeScreenshotListenerService();
+    addTearDown(fakeListener.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.natural,
+        home: AppShell(
+          storage: storage,
+          enableMobileAds: false,
+          clock: () => fixedNow,
+          screenshotListener: fakeListener,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 스크린샷 이벤트 발생 -> 자동 팝업
+    fakeListener.emit();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('pure_study_screenshot_sheet')), findsOneWidget);
+    expect(find.text('공유하기'), findsOneWidget);
+    expect(find.textContaining('스크린샷 감지'), findsOneWidget);
+
+    for (var i = 0; i < 6; i++) {
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('pure_study_full_capture_canvas')),
+          matching: find.text('캡처과목${i + 1}'),
+        ),
+        findsOneWidget,
+      );
+    }
+
+    expect(find.byKey(const Key('quick_share_system_button')), findsOneWidget);
+    expect(find.byKey(const Key('quick_share_save_button')), findsOneWidget);
+    expect(
+      find.byKey(const Key('quick_share_instagram_story_button')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('quick_share_templates_button')),
+      findsOneWidget,
+    );
+
+    // 시트가 열린 상태에서 연속 스크린샷 이벤트가 와도 중복 시트가 쌓이지 않는다
+    fakeListener.emit();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pure_study_screenshot_sheet')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('screenshot_share_close_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pure_study_screenshot_sheet')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('전체 캡처 버튼으로 순공 전체 PNG를 추출하고 인스타 스토리·이미지 저장 및 카드 편집 전환을 검증한다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final fixedNow = DateTime(2026, 12, 21, 9, 0);
+    final prefs = await SharedPreferences.getInstance();
+    final storage = PlannerStorage(preferences: prefs);
+    await storage.saveSessions(<ExamSession>[
+      ExamSession(
+        id: PlannerStorage.defaultSessionId,
+        examInfo: ExamInfo(title: '기말 대비', examDate: DateTime(2027, 1, 10)),
+        subjects: const <StudySubject>[
+          StudySubject(
+            id: 's1',
+            name: '국어',
+            credits: 4,
+            targetGrade: 1,
+            colorIndex: 0,
+            focusSeconds: 3600,
+          ),
+          StudySubject(
+            id: 's2',
+            name: '수학',
+            credits: 4,
+            targetGrade: 1,
+            colorIndex: 1,
+            focusSeconds: 5400,
+          ),
+        ],
+      ),
+    ]);
+    await storage.saveDailyFocusSeconds(const <String, int>{
+      '2026-12-21': 9000,
+    });
+
+    final capturedBytes = <Uint8List>[];
+    Future<ShareCardOutcome> fakeSharer(
+      Uint8List bytes, {
+      required String fileName,
+      required String caption,
+    }) async {
+      capturedBytes.add(bytes);
+      return ShareCardOutcome.sharedInstagramStory;
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.natural,
+        home: AppShell(
+          storage: storage,
+          enableMobileAds: false,
+          clock: () => fixedNow,
+          studyCardPngSharer: fakeSharer,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1) 히어로 카드의 '전체 캡처' 버튼 -> 다크 공유하기 시트 열기
+    await tester.tap(find.byKey(const Key('open_full_capture_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pure_study_screenshot_sheet')), findsOneWidget);
+
+    // 2) Instagram 스토리 공유 버튼 탭 -> 실제 PNG 헤더 검증
+    await tester.tap(find.byKey(const Key('quick_share_instagram_story_button')));
+    await tester.pump();
+    for (var attempt = 0; attempt < 15; attempt++) {
+      if (capturedBytes.isNotEmpty) {
+        break;
+      }
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      });
+      await tester.pumpAndSettle();
+    }
+    expect(capturedBytes.length, 1);
+    expect(capturedBytes.first.length, greaterThan(100));
+    expect(
+      capturedBytes.first.sublist(0, 4),
+      equals(<int>[0x89, 0x50, 0x4E, 0x47]),
+    );
+
+    // 3) 이미지 저장 버튼 탭 -> PNG 재추출 검증
+    await tester.tap(find.byKey(const Key('quick_share_save_button')));
+    await tester.pump();
+    for (var attempt = 0; attempt < 15; attempt++) {
+      if (capturedBytes.length >= 2) {
+        break;
+      }
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      });
+      await tester.pumpAndSettle();
+    }
+    expect(capturedBytes.length, 2);
+
+    // 4) '카드 편집' 버튼 탭 -> 기존 9:16 카드 스튜디오로 전환
+    await tester.tap(find.byKey(const Key('quick_share_templates_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('study_share_card_sheet')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class _FakeScreenshotListenerService implements ScreenshotListenerService {
+  final StreamController<void> _controller = StreamController<void>.broadcast();
+
+  void emit() => _controller.add(null);
+
+  @override
+  Stream<void> get onScreenshot => _controller.stream;
+
+  @override
+  void dispose() {
+    _controller.close();
+  }
 }
 
 class _FakeFocusLockService implements FocusLockService {

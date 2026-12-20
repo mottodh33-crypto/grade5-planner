@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,6 +13,7 @@ import '../features/planner/study_planner_hub_screen.dart';
 import '../features/planner/widgets/create_session_sheet.dart';
 import '../features/planner/widgets/weekly_timetable_tab.dart';
 import '../features/settings/study_settings_backup_sheet.dart';
+import '../features/share/pure_study_screenshot_sheet.dart';
 import '../features/share/study_share_card_sheet.dart';
 import '../models/csat_schedule.dart';
 import '../models/daily_planner_page.dart';
@@ -24,6 +27,7 @@ import '../models/weekly_timetable.dart';
 import '../services/dnd_service.dart';
 import '../services/focus_lock_service.dart';
 import '../services/screen_wake_service.dart';
+import '../services/screenshot_listener_service.dart';
 import '../services/study_card_sharer.dart';
 import '../services/timetable_image_picker.dart';
 import '../theme/app_colors.dart';
@@ -44,6 +48,7 @@ class AppShell extends StatefulWidget {
     this.dndService,
     this.wakeService,
     this.focusLockService,
+    this.screenshotListener,
     this.studyCardPngSharer,
     this.timetableImagePicker,
     this.themeMode = AppThemeMode.natural,
@@ -59,6 +64,7 @@ class AppShell extends StatefulWidget {
   final DndService? dndService;
   final ScreenWakeService? wakeService;
   final FocusLockService? focusLockService;
+  final ScreenshotListenerService? screenshotListener;
   final StudyCardPngSharer? studyCardPngSharer;
   final TimetableImagePicker? timetableImagePicker;
   final AppThemeMode themeMode;
@@ -97,6 +103,10 @@ class _AppShellState extends State<AppShell> {
   bool _showOnboardingOverlay = false;
   late DateTime _selectedDate;
   bool _isLoading = true;
+  ScreenshotListenerService? _ownedScreenshotListener;
+  StreamSubscription<void>? _screenshotSub;
+  bool _isQuickShareSheetOpen = false;
+  DateTime? _lastScreenshotHandledAt;
 
   DndService get _dndService => widget.dndService ?? const PlatformDndService();
 
@@ -180,12 +190,47 @@ class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     _selectedDate = normalizePlannerDate(_now());
+    _bindScreenshotListener();
     _loadData();
+  }
+
+  void _bindScreenshotListener() {
+    final listener = widget.screenshotListener ??
+        (_ownedScreenshotListener = PlatformScreenshotListenerService());
+    _screenshotSub = listener.onScreenshot.listen((_) {
+      _handleScreenshotDetected();
+    });
+  }
+
+  void _handleScreenshotDetected() {
+    if (!mounted ||
+        _isLoading ||
+        _showOnboardingOverlay ||
+        _isQuickShareSheetOpen) {
+      return;
+    }
+    final now = _now();
+    if (_lastScreenshotHandledAt != null &&
+        now.difference(_lastScreenshotHandledAt!).abs() <
+            const Duration(milliseconds: 1500)) {
+      return;
+    }
+    if (_currentIndex != 0 && _currentIndex != 2) {
+      return;
+    }
+    _lastScreenshotHandledAt = now;
+    _openPureStudyScreenshotSheet(triggeredByScreenshot: true);
   }
 
   @override
   void didUpdateWidget(covariant AppShell oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.screenshotListener != oldWidget.screenshotListener) {
+      _screenshotSub?.cancel();
+      _ownedScreenshotListener?.dispose();
+      _ownedScreenshotListener = null;
+      _bindScreenshotListener();
+    }
     if (widget.themeMode != oldWidget.themeMode) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -197,6 +242,8 @@ class _AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    _screenshotSub?.cancel();
+    _ownedScreenshotListener?.dispose();
     _stateVersion.dispose();
     super.dispose();
   }
@@ -715,7 +762,41 @@ class _AppShellState extends State<AppShell> {
       journeyStartDate: _journeyStartDate,
       initialTemplate: initialTemplate,
       pngSharer: widget.studyCardPngSharer,
+      onOpenFullCapture: () =>
+          _openPureStudyScreenshotSheet(triggeredByScreenshot: false),
     );
+  }
+
+  Future<void> _openPureStudyScreenshotSheet({
+    bool triggeredByScreenshot = false,
+  }) async {
+    if (!mounted || _isQuickShareSheetOpen) return;
+    _isQuickShareSheetOpen = true;
+    try {
+      await showPureStudyScreenshotShareSheet(
+        context,
+        selectedDate: _selectedDate,
+        today: _now(),
+        isSelectedDateToday: _isSelectedDateToday,
+        examInfo: _activeSession.examInfo,
+        profile: _userProfile,
+        page: _effectiveSelectedDailyPage,
+        selectedDateFocusSeconds: _selectedDateFocusSeconds,
+        selectedDateSelfStudySeconds: _selectedDateSelfStudySeconds,
+        selectedDateExamSeconds: _selectedDateExamSeconds,
+        dailyGoalMinutes: _dailyGoalMinutes,
+        dailyFocusSeconds: _effectiveDailyFocusSeconds,
+        includeExamInFocus: _userProfile.includeExamInFocus,
+        subjects: _activeSession.subjects,
+        triggeredByScreenshot: triggeredByScreenshot,
+        pngSharer: widget.studyCardPngSharer,
+        onOpenFullCardStudio: () => _openShareCardSheet(
+          initialTemplate: StudyShareTemplate.focusCompare,
+        ),
+      );
+    } finally {
+      _isQuickShareSheetOpen = false;
+    }
   }
 
   void _openSettingsBackupSheet() {
@@ -903,6 +984,8 @@ class _AppShellState extends State<AppShell> {
           onOpenShareCard: () => _openShareCardSheet(
             initialTemplate: StudyShareTemplate.focusCompare,
           ),
+          onOpenFullCapture: () =>
+              _openPureStudyScreenshotSheet(triggeredByScreenshot: false),
           onOpenSettings: _openSettingsBackupSheet,
         );
       case 1:

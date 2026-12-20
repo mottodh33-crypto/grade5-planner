@@ -62,6 +62,7 @@ class PlannerScreen extends StatefulWidget {
     this.onToggleStrictExitPause,
     this.onToggleKeepScreenOn,
     this.onOpenShareCard,
+    this.onOpenFullCapture,
     this.onOpenSettings,
   });
 
@@ -105,6 +106,7 @@ class PlannerScreen extends StatefulWidget {
   final Future<void> Function(bool strict)? onToggleStrictExitPause;
   final Future<void> Function(bool keepOn)? onToggleKeepScreenOn;
   final VoidCallback? onOpenShareCard;
+  final VoidCallback? onOpenFullCapture;
   final VoidCallback? onOpenSettings;
 
   @override
@@ -403,6 +405,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                         onEditDailyGoal: () => _editDailyGoal(context),
                         onQuickStartFocus: () => _handleQuickStartFocus(context),
                         onOpenShareCard: widget.onOpenShareCard,
+                        onOpenFullCapture: widget.onOpenFullCapture,
                       ),
                       const SizedBox(height: AppSpacing.sectionGap),
                       Row(
