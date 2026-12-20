@@ -33,6 +33,8 @@ class CsatModeScreen extends StatefulWidget {
     this.wakeService,
     this.focusLockService,
     this.keepScreenOn = true,
+    this.includeExamInFocus = true,
+    this.onToggleIncludeExamInFocus,
     this.clock,
     this.initialManualMode = false,
     this.embeddedInTab = false,
@@ -48,6 +50,8 @@ class CsatModeScreen extends StatefulWidget {
   final ScreenWakeService? wakeService;
   final FocusLockService? focusLockService;
   final bool keepScreenOn;
+  final bool includeExamInFocus;
+  final Future<void> Function(bool include)? onToggleIncludeExamInFocus;
   final DateTime Function()? clock;
   final bool initialManualMode;
   final bool embeddedInTab;
@@ -629,6 +633,8 @@ class _CsatModeScreenState extends State<CsatModeScreen>
                   availability: _dndAvailability,
                   onToggle: _toggleAutoDnd,
                   onOpenSettings: _openDndSettings,
+                  includeExamInFocus: widget.includeExamInFocus,
+                  onToggleIncludeExamInFocus: widget.onToggleIncludeExamInFocus,
                 ),
                 const SizedBox(height: AppSpacing.sectionGap),
                 Row(
@@ -1096,12 +1102,16 @@ class _CsatDndSettingsCard extends StatelessWidget {
     required this.availability,
     required this.onToggle,
     required this.onOpenSettings,
+    this.includeExamInFocus = true,
+    this.onToggleIncludeExamInFocus,
   });
 
   final bool autoDndEnabled;
   final DndAvailability availability;
   final ValueChanged<bool> onToggle;
   final VoidCallback onOpenSettings;
+  final bool includeExamInFocus;
+  final Future<void> Function(bool include)? onToggleIncludeExamInFocus;
 
   @override
   Widget build(BuildContext context) {
@@ -1175,6 +1185,61 @@ class _CsatDndSettingsCard extends StatelessWidget {
                 onPressed: onOpenSettings,
                 child: const Text('방해금지 권한 허용하기'),
               ),
+            ),
+          ],
+          if (onToggleIncludeExamInFocus != null) ...<Widget>[
+            Divider(height: 18, color: palette.border),
+            Row(
+              children: <Widget>[
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: palette.primaryTint,
+                    borderRadius: BorderRadius.circular(AppRadius.control),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    includeExamInFocus
+                        ? Icons.merge_type_rounded
+                        : Icons.call_split_rounded,
+                    size: 18,
+                    color: palette.primary,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.elementGap),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        '시험 공부시간을 순공시간에 합산',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.bodySemiBold(context),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        includeExamInFocus
+                            ? '시험 타이머 기록을 오늘의 순공시간에 하나로 합쳐 표기해요'
+                            : '일반 순공시간과 시험 공부시간을 따로 분리해 표기해요',
+                        style: AppTextStyles.caption(context),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Switch(
+                  key: const Key('csat_include_exam_in_focus_switch'),
+                  value: includeExamInFocus,
+                  onChanged: (value) {
+                    HapticFeedback.selectionClick();
+                    onToggleIncludeExamInFocus!(value);
+                  },
+                  activeThumbColor: palette.onPrimary,
+                  activeTrackColor: palette.primary,
+                ),
+              ],
             ),
           ],
         ],

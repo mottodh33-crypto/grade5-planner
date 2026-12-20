@@ -95,6 +95,29 @@ String formatMinuteOfDay(int minute) {
   return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
 }
 
+/// 24시간제 시(hour)를 AM/PM과 12시간제 숫자로 분리한다.
+({String period, int hour12}) splitHourAmPm(int hour) {
+  final normalized = hour % 24;
+  final period = normalized < 12 ? 'AM' : 'PM';
+  final hour12 = normalized % 12 == 0 ? 12 : normalized % 12;
+  return (period: period, hour12: hour12);
+}
+
+/// 시(hour)를 `AM 9`, `PM 12`, `PM 1` 형식으로 포맷한다.
+String formatHourAmPm(int hour) {
+  final parts = splitHourAmPm(hour);
+  return '${parts.period} ${parts.hour12}';
+}
+
+/// 하루 중 분 단위 시각(0~1440)을 `AM 9:00`, `PM 12:50` 형식으로 포맷한다.
+String formatMinuteOfDayAmPm(int minute) {
+  final clamped = minute.clamp(0, 24 * 60);
+  final h = clamped ~/ 60;
+  final m = clamped % 60;
+  final parts = splitHourAmPm(h);
+  return '${parts.period} ${parts.hour12}:${m.toString().padLeft(2, '0')}';
+}
+
 /// 교시 번호 및 시작/종료 시각.
 class TimetablePeriodSlot {
   const TimetablePeriodSlot({
@@ -109,6 +132,9 @@ class TimetablePeriodSlot {
 
   String get rangeText =>
       '${formatMinuteOfDay(startMinute)}~${formatMinuteOfDay(endMinute)}';
+
+  String get amPmRangeText =>
+      '${formatMinuteOfDayAmPm(startMinute)}~${formatMinuteOfDayAmPm(endMinute)}';
 }
 
 /// 원클릭 교시·시간 프리셋 모델.
@@ -213,14 +239,14 @@ class TimetableBellSettings {
   TimetableBellSettings({
     int startHour = 9,
     int endHour = 22,
-    this.showWeekend = false,
+    this.showWeekend = true,
     int firstPeriodStartMinute = 540,
     int classDurationMinutes = 50,
     int breakDurationMinutes = 10,
     this.hasLunchBreak = true,
     int lunchAfterPeriod = 4,
     int lunchDurationMinutes = 60,
-  })  : startHour = startHour.clamp(0, 20),
+  }) : startHour = startHour.clamp(0, 20),
         endHour = endHour.clamp(startHour.clamp(0, 20) + 2, 24),
         firstPeriodStartMinute = firstPeriodStartMinute.clamp(300, 900),
         classDurationMinutes = classDurationMinutes.clamp(10, 180),
@@ -328,6 +354,7 @@ class TimetableBellSettings {
       'startHour': startHour,
       'endHour': endHour,
       'showWeekend': showWeekend,
+      'weekendDefaultVersion': 2,
       'firstPeriodStartMinute': firstPeriodStartMinute,
       'classDurationMinutes': classDurationMinutes,
       'breakDurationMinutes': breakDurationMinutes,
@@ -338,10 +365,14 @@ class TimetableBellSettings {
   }
 
   factory TimetableBellSettings.fromJson(Map<String, dynamic> json) {
+    final weekendVersion = (json['weekendDefaultVersion'] as num?)?.toInt() ?? 1;
+    final showWeekend = weekendVersion >= 2
+        ? ((json['showWeekend'] as bool?) ?? true)
+        : true;
     return TimetableBellSettings(
       startHour: (json['startHour'] as num?)?.toInt() ?? 9,
       endHour: (json['endHour'] as num?)?.toInt() ?? 22,
-      showWeekend: (json['showWeekend'] as bool?) ?? false,
+      showWeekend: showWeekend,
       firstPeriodStartMinute:
           (json['firstPeriodStartMinute'] as num?)?.toInt() ?? 540,
       classDurationMinutes:

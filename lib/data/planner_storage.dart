@@ -46,6 +46,7 @@ class PlannerStorage {
   static const String activeSessionIdKey = 'active_exam_session_id_v2';
   static const String studyLogsKey = 'study_logs_v1';
   static const String dailyFocusSecondsKey = 'daily_focus_seconds_v1';
+  static const String dailyExamSecondsKey = 'daily_exam_seconds_v1';
   static const String dailyPlannerPagesKey = 'daily_planner_pages_v1';
   static const String csatSettingsKey = 'csat_settings_v1';
   static const String themeModeKey = 'theme_mode_v1';
@@ -213,35 +214,48 @@ class PlannerStorage {
     await prefs.setString(studyLogsKey, encoded);
   }
 
-  Future<Map<String, int>> loadDailyFocusSeconds() async {
+  Map<String, int> _parseSecondsMap(Object? raw) {
+    if (raw is! Map) return const <String, int>{};
+    final result = <String, int>{};
+    raw.forEach((key, value) {
+      if (key is String && key.isNotEmpty && value is num) {
+        final seconds = value.toInt();
+        if (seconds >= 0) {
+          result[key] = seconds;
+        }
+      }
+    });
+    return result;
+  }
+
+  Future<Map<String, int>> _loadSecondsByKey(String key) async {
     final prefs = await _prefs();
-    final raw = prefs.getString(dailyFocusSecondsKey);
+    final raw = prefs.getString(key);
     if (raw == null || raw.isEmpty) {
       return const <String, int>{};
     }
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map) {
-        final result = <String, int>{};
-        decoded.forEach((key, value) {
-          if (key is String && key.isNotEmpty && value is num) {
-            final seconds = value.toInt();
-            if (seconds >= 0) {
-              result[key] = seconds;
-            }
-          }
-        });
-        return result;
-      }
+      return _parseSecondsMap(jsonDecode(raw));
     } catch (_) {
       // 손상된 로컬 데이터가 있더라도 앱 진입을 막지 않는다.
     }
     return const <String, int>{};
   }
 
+  Future<Map<String, int>> loadDailyFocusSeconds() =>
+      _loadSecondsByKey(dailyFocusSecondsKey);
+
   Future<void> saveDailyFocusSeconds(Map<String, int> data) async {
     final prefs = await _prefs();
     await prefs.setString(dailyFocusSecondsKey, jsonEncode(data));
+  }
+
+  Future<Map<String, int>> loadDailyExamSeconds() =>
+      _loadSecondsByKey(dailyExamSecondsKey);
+
+  Future<void> saveDailyExamSeconds(Map<String, int> data) async {
+    final prefs = await _prefs();
+    await prefs.setString(dailyExamSecondsKey, jsonEncode(data));
   }
 
   Future<Map<String, DailyPlannerPage>> loadDailyPlannerPages() async {
@@ -468,6 +482,7 @@ class PlannerStorage {
     final activeSessionId = await loadActiveSessionId(sessions);
     final studyLogs = await loadStudyLogs();
     final dailyFocusSeconds = await loadDailyFocusSeconds();
+    final dailyExamSeconds = await loadDailyExamSeconds();
     final dailyPages = await loadDailyPlannerPages();
     final csatSettings = await loadCsatSettings();
     final universityGpa = await loadUniversityGpa();
@@ -501,6 +516,7 @@ class PlannerStorage {
         'activeSessionId': activeSessionId,
         'studyLogs': studyLogs.map((l) => l.toJson()).toList(growable: false),
         'dailyFocusSeconds': dailyFocusSeconds,
+        'dailyExamSeconds': dailyExamSeconds,
         'dailyPlannerPages': encodedPages,
         'csatSettings': csatSettings.toJson(),
         'universityGpa': universityGpa.toJson(),
@@ -574,16 +590,12 @@ class PlannerStorage {
             .toList(growable: false)
         : const <StudyLogEntry>[];
 
-    final dailyFocusSeconds = <String, int>{};
-    final rawFocus = data['dailyFocusSeconds'];
-    if (rawFocus is Map) {
-      rawFocus.forEach((key, value) {
-        if (key is String && key.isNotEmpty && value is num) {
-          final sec = value.toInt();
-          if (sec > 0) dailyFocusSeconds[key] = sec;
-        }
-      });
-    }
+    final dailyFocusSeconds = Map<String, int>.from(
+      _parseSecondsMap(data['dailyFocusSeconds']),
+    )..removeWhere((_, sec) => sec <= 0);
+    final dailyExamSeconds = Map<String, int>.from(
+      _parseSecondsMap(data['dailyExamSeconds']),
+    )..removeWhere((_, sec) => sec <= 0);
 
     final dailyPages = <String, DailyPlannerPage>{};
     final rawPages = data['dailyPlannerPages'];
@@ -645,6 +657,7 @@ class PlannerStorage {
     await saveActiveSessionId(activeSessionId);
     await saveStudyLogs(studyLogs);
     await saveDailyFocusSeconds(dailyFocusSeconds);
+    await saveDailyExamSeconds(dailyExamSeconds);
     await saveDailyPlannerPages(dailyPages);
     await saveCsatSettings(csatSettings);
     await saveUniversityGpa(universityGpa);
@@ -661,6 +674,9 @@ class PlannerStorage {
     }
     var totalFocusSeconds = 0;
     for (final sec in dailyFocusSeconds.values) {
+      if (sec > 0) totalFocusSeconds += sec;
+    }
+    for (final sec in dailyExamSeconds.values) {
       if (sec > 0) totalFocusSeconds += sec;
     }
     final exportedAtRaw = root['exportedAt'] as String?;

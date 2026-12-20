@@ -15,8 +15,12 @@ class PureStudyHeroCard extends StatelessWidget {
   const PureStudyHeroCard({
     super.key,
     required this.selectedDateFocusSeconds,
+    this.selectedDateSelfStudySeconds = 0,
+    this.selectedDateExamSeconds = 0,
     required this.dailyGoalMinutes,
     required this.dailyFocusSeconds,
+    this.includeExamInFocus = true,
+    this.onToggleIncludeExamInFocus,
     required this.selectedDate,
     required this.today,
     required this.isSelectedDateToday,
@@ -29,8 +33,12 @@ class PureStudyHeroCard extends StatelessWidget {
   });
 
   final int selectedDateFocusSeconds;
+  final int selectedDateSelfStudySeconds;
+  final int selectedDateExamSeconds;
   final int dailyGoalMinutes;
   final Map<String, int> dailyFocusSeconds;
+  final bool includeExamInFocus;
+  final ValueChanged<bool>? onToggleIncludeExamInFocus;
   final DateTime selectedDate;
   final DateTime today;
   final bool isSelectedDateToday;
@@ -192,6 +200,86 @@ class PureStudyHeroCard extends StatelessWidget {
                 ),
             ],
           ),
+          if (onToggleIncludeExamInFocus != null) ...<Widget>[
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: palette.surfaceElevated,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: palette.border.withValues(alpha: 0.75),
+                  width: 1,
+                ),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      includeExamInFocus
+                          ? (selectedDateExamSeconds > 0
+                              ? '자습 ${formatFocusCompactDuration(selectedDateSelfStudySeconds)} + 시험 ${formatFocusCompactDuration(selectedDateExamSeconds)} 통합'
+                              : '시험 응시 시간도 순공에 통합 표기')
+                          : '시험 분리 · 시험 ${formatFocusHms(selectedDateExamSeconds)}',
+                      key: includeExamInFocus
+                          ? null
+                          : const Key('hero_separate_exam_time'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.tabular(
+                        AppTextStyles.caption(context).copyWith(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: palette.textBody,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Material(
+                    color: includeExamInFocus
+                        ? palette.primary
+                        : palette.surface,
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      key: const Key('hero_toggle_exam_in_focus'),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        onToggleIncludeExamInFocus!(!includeExamInFocus);
+                      },
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                          border: Border.all(
+                            color: includeExamInFocus
+                                ? palette.primary
+                                : palette.border,
+                            width: 1,
+                          ),
+                        ),
+                        child: Text(
+                          includeExamInFocus ? '시험 포함 ON' : '시험 분리',
+                          style: AppTextStyles.caption(context).copyWith(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: includeExamInFocus
+                                ? palette.onPrimary
+                                : palette.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (!isSelectedDateToday) ...<Widget>[
             const SizedBox(height: 4),
             Center(

@@ -45,7 +45,11 @@ class StudyPlannerHubScreen extends StatefulWidget {
     required this.dailyPage,
     required this.dailyPages,
     required this.selectedDateFocusSeconds,
+    this.selectedDateSelfStudySeconds = 0,
+    this.selectedDateExamSeconds = 0,
     required this.dailyFocusSeconds,
+    this.includeExamInFocus = true,
+    this.onToggleIncludeExamInFocus,
     this.weekStartOnMonday = false,
     this.onToggleWeekStartOnMonday,
     this.journeyStartDate,
@@ -83,7 +87,11 @@ class StudyPlannerHubScreen extends StatefulWidget {
   final DailyPlannerPage dailyPage;
   final Map<String, DailyPlannerPage> dailyPages;
   final int selectedDateFocusSeconds;
+  final int selectedDateSelfStudySeconds;
+  final int selectedDateExamSeconds;
   final Map<String, int> dailyFocusSeconds;
+  final bool includeExamInFocus;
+  final ValueChanged<bool>? onToggleIncludeExamInFocus;
   final bool weekStartOnMonday;
   final ValueChanged<bool>? onToggleWeekStartOnMonday;
   final DateTime? journeyStartDate;
@@ -648,6 +656,26 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                 ),
                               ] else if (_tab ==
                                   _PlannerHubTab.focus) ...<Widget>[
+                                FocusComparisonCard(
+                                  page: widget.dailyPage.filterExamFocusSlots(
+                                    includeExam: widget.includeExamInFocus,
+                                  ),
+                                  selectedDateFocusSeconds:
+                                      widget.selectedDateFocusSeconds,
+                                  selectedDateSelfStudySeconds:
+                                      widget.selectedDateSelfStudySeconds,
+                                  selectedDateExamSeconds:
+                                      widget.selectedDateExamSeconds,
+                                  includeExamInFocus: widget.includeExamInFocus,
+                                  onToggleIncludeExamInFocus:
+                                      widget.onToggleIncludeExamInFocus,
+                                  subjects: subjects,
+                                  allSubjects: widget.allSubjects.isNotEmpty
+                                      ? widget.allSubjects
+                                      : subjects,
+                                  onEditQuote: () => _editQuote(context),
+                                ),
+                                const SizedBox(height: AppSpacing.elementGap),
                                 RepaintBoundary(
                                   child: WeeklyStripNavigator(
                                     selectedDate: widget.selectedDate,
@@ -664,17 +692,6 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                         .onToggleWeekStartOnMonday
                                         ?.call(value),
                                   ),
-                                ),
-                                const SizedBox(height: AppSpacing.elementGap),
-                                FocusComparisonCard(
-                                  page: widget.dailyPage,
-                                  selectedDateFocusSeconds:
-                                      widget.selectedDateFocusSeconds,
-                                  subjects: subjects,
-                                  allSubjects: widget.allSubjects.isNotEmpty
-                                      ? widget.allSubjects
-                                      : subjects,
-                                  onEditQuote: () => _editQuote(context),
                                 ),
                               ] else ...<Widget>[
                                 YearlyRgbRingCard(

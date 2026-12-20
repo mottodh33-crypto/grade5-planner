@@ -132,6 +132,7 @@ class UserStudyProfile {
     this.onboardingCompleted = false,
     this.strictExitPause = true,
     this.keepScreenOn = true,
+    this.includeExamInFocus = true,
     this.lastBackupAt,
   });
 
@@ -140,6 +141,7 @@ class UserStudyProfile {
   final bool onboardingCompleted;
   final bool strictExitPause;
   final bool keepScreenOn;
+  final bool includeExamInFocus;
   final DateTime? lastBackupAt;
 
   ExamPreset get goalExamPreset => examPresetById(goalExamPresetId);
@@ -150,6 +152,7 @@ class UserStudyProfile {
     bool? onboardingCompleted,
     bool? strictExitPause,
     bool? keepScreenOn,
+    bool? includeExamInFocus,
     DateTime? lastBackupAt,
     bool clearLastBackupAt = false,
   }) {
@@ -159,6 +162,7 @@ class UserStudyProfile {
       onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
       strictExitPause: strictExitPause ?? this.strictExitPause,
       keepScreenOn: keepScreenOn ?? this.keepScreenOn,
+      includeExamInFocus: includeExamInFocus ?? this.includeExamInFocus,
       lastBackupAt:
           clearLastBackupAt ? null : (lastBackupAt ?? this.lastBackupAt),
     );
@@ -171,6 +175,7 @@ class UserStudyProfile {
       'onboardingCompleted': onboardingCompleted,
       'strictExitPause': strictExitPause,
       'keepScreenOn': keepScreenOn,
+      'includeExamInFocus': includeExamInFocus,
       'lastBackupAt': lastBackupAt?.toIso8601String(),
     };
   }
@@ -186,6 +191,7 @@ class UserStudyProfile {
       onboardingCompleted: (json['onboardingCompleted'] as bool?) ?? false,
       strictExitPause: (json['strictExitPause'] as bool?) ?? true,
       keepScreenOn: (json['keepScreenOn'] as bool?) ?? true,
+      includeExamInFocus: (json['includeExamInFocus'] as bool?) ?? true,
       lastBackupAt: rawBackup != null ? DateTime.tryParse(rawBackup) : null,
     );
   }

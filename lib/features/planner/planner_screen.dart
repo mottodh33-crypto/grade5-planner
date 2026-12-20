@@ -30,7 +30,11 @@ class PlannerScreen extends StatefulWidget {
     required this.selectedDate,
     required this.isSelectedDateToday,
     required this.selectedDateFocusSeconds,
+    this.selectedDateSelfStudySeconds = 0,
+    this.selectedDateExamSeconds = 0,
     required this.dailyFocusSeconds,
+    this.includeExamInFocus = true,
+    this.onToggleIncludeExamInFocus,
     this.clock,
     required this.dndService,
     this.wakeService,
@@ -65,7 +69,11 @@ class PlannerScreen extends StatefulWidget {
   final DateTime selectedDate;
   final bool isSelectedDateToday;
   final int selectedDateFocusSeconds;
+  final int selectedDateSelfStudySeconds;
+  final int selectedDateExamSeconds;
   final Map<String, int> dailyFocusSeconds;
+  final bool includeExamInFocus;
+  final Future<void> Function(bool include)? onToggleIncludeExamInFocus;
   final DateTime Function()? clock;
   final DndService dndService;
   final ScreenWakeService? wakeService;
@@ -336,20 +344,20 @@ class _PlannerScreenState extends State<PlannerScreen> {
                   strokeWidth: 2.5,
                 ),
               )
-            : Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 540),
-                  child: ListView(
-                    scrollCacheExtent: const ScrollCacheExtent.pixels(800),
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.manual,
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.screenHorizontal,
-                      AppSpacing.elementGap,
-                      AppSpacing.screenHorizontal,
-                      24,
-                    ),
-                    children: <Widget>[
+            : SingleChildScrollView(
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.screenHorizontal,
+                  AppSpacing.elementGap,
+                  AppSpacing.screenHorizontal,
+                  24,
+                ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 540),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
                       _YptTopBar(
                         examInfo: examInfo,
                         dateText: dateText,
@@ -383,8 +391,15 @@ class _PlannerScreenState extends State<PlannerScreen> {
                         child: PureStudyHeroCard(
                           selectedDateFocusSeconds:
                               widget.selectedDateFocusSeconds,
+                          selectedDateSelfStudySeconds:
+                              widget.selectedDateSelfStudySeconds,
+                          selectedDateExamSeconds:
+                              widget.selectedDateExamSeconds,
                           dailyGoalMinutes: widget.dailyGoalMinutes,
                           dailyFocusSeconds: widget.dailyFocusSeconds,
+                          includeExamInFocus: widget.includeExamInFocus,
+                          onToggleIncludeExamInFocus: (include) =>
+                              widget.onToggleIncludeExamInFocus?.call(include),
                           selectedDate: widget.selectedDate,
                           today: (widget.clock ?? DateTime.now)(),
                           isSelectedDateToday: widget.isSelectedDateToday,
@@ -446,7 +461,8 @@ class _PlannerScreenState extends State<PlannerScreen> {
                         onDeleteSubject: (subject) =>
                             _deleteSubject(context, subject),
                       ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

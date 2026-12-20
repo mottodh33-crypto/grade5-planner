@@ -48,6 +48,10 @@ class FocusComparisonCard extends StatefulWidget {
     super.key,
     required this.page,
     required this.selectedDateFocusSeconds,
+    this.selectedDateSelfStudySeconds = 0,
+    this.selectedDateExamSeconds = 0,
+    this.includeExamInFocus = true,
+    this.onToggleIncludeExamInFocus,
     required this.subjects,
     this.allSubjects = const <StudySubject>[],
     required this.onEditQuote,
@@ -55,6 +59,10 @@ class FocusComparisonCard extends StatefulWidget {
 
   final DailyPlannerPage page;
   final int selectedDateFocusSeconds;
+  final int selectedDateSelfStudySeconds;
+  final int selectedDateExamSeconds;
+  final bool includeExamInFocus;
+  final ValueChanged<bool>? onToggleIncludeExamInFocus;
   final List<StudySubject> subjects;
   final List<StudySubject> allSubjects;
   final VoidCallback onEditQuote;
@@ -212,7 +220,7 @@ class _FocusComparisonCardState extends State<FocusComparisonCard> {
 
     return FlatCard(
       key: const Key('focus_comparison_card'),
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
@@ -226,7 +234,67 @@ class _FocusComparisonCardState extends State<FocusComparisonCard> {
                   style: AppTextStyles.title(context).copyWith(fontSize: 15.5),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
+              if (widget.onToggleIncludeExamInFocus != null) ...<Widget>[
+                Material(
+                  color: widget.includeExamInFocus
+                      ? palette.primaryTint
+                      : palette.background,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: const Key('focus_toggle_exam_in_focus'),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      widget.onToggleIncludeExamInFocus!(
+                        !widget.includeExamInFocus,
+                      );
+                    },
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                        border: Border.all(
+                          color: widget.includeExamInFocus
+                              ? palette.primary
+                              : palette.border,
+                          width: 1,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            widget.includeExamInFocus
+                                ? Icons.merge_type_rounded
+                                : Icons.call_split_rounded,
+                            size: 11.5,
+                            color: widget.includeExamInFocus
+                                ? palette.primary
+                                : palette.textSecondary,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            widget.includeExamInFocus ? '시험 포함' : '시험 분리',
+                            style: AppTextStyles.caption(context).copyWith(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: widget.includeExamInFocus
+                                  ? palette.primary
+                                  : palette.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
               Container(
                 key: const Key('focus_timer_only_badge'),
                 padding: const EdgeInsets.symmetric(
@@ -248,7 +316,7 @@ class _FocusComparisonCardState extends State<FocusComparisonCard> {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      '타이머 자동 측정',
+                      '타이머 자동',
                       style: AppTextStyles.caption(context).copyWith(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
@@ -260,9 +328,9 @@ class _FocusComparisonCardState extends State<FocusComparisonCard> {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
               color: palette.background,
               borderRadius: BorderRadius.circular(AppRadius.control),
@@ -302,7 +370,7 @@ class _FocusComparisonCardState extends State<FocusComparisonCard> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 3),
                         FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
@@ -311,7 +379,7 @@ class _FocusComparisonCardState extends State<FocusComparisonCard> {
                             key: const Key('focus_tab_planned_time'),
                             style: AppTextStyles.displayNumeric(context)
                                 .copyWith(
-                              fontSize: 19,
+                              fontSize: 18,
                               color: plannedMinutes > 0
                                   ? colors.plannedBorder
                                   : palette.textPrimary,
@@ -367,7 +435,7 @@ class _FocusComparisonCardState extends State<FocusComparisonCard> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 3),
                         FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
@@ -376,7 +444,7 @@ class _FocusComparisonCardState extends State<FocusComparisonCard> {
                             key: const Key('focus_tab_actual_focus_time'),
                             style: AppTextStyles.displayNumeric(context)
                                 .copyWith(
-                              fontSize: 19,
+                              fontSize: 18,
                               color: hasAnyFocus
                                   ? colors.actualStroke
                                   : palette.textPrimary,
@@ -385,7 +453,10 @@ class _FocusComparisonCardState extends State<FocusComparisonCard> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '정밀 ${formatFocusHms(widget.selectedDateFocusSeconds)}',
+                          (widget.includeExamInFocus &&
+                                  widget.selectedDateExamSeconds > 0)
+                              ? '자습 ${formatFocusCompactDuration(widget.selectedDateSelfStudySeconds)} + 시험 ${formatFocusCompactDuration(widget.selectedDateExamSeconds)}'
+                              : '정밀 ${formatFocusHms(widget.selectedDateFocusSeconds)}',
                           key: const Key('focus_tab_actual_hms'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -403,6 +474,50 @@ class _FocusComparisonCardState extends State<FocusComparisonCard> {
               ),
             ),
           ),
+          if (!widget.includeExamInFocus) ...<Widget>[
+            const SizedBox(height: 6),
+            Container(
+              key: const Key('focus_separate_exam_row'),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: palette.surfaceElevated,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: palette.border, width: 1),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Icon(
+                    Icons.schedule_outlined,
+                    size: 13.5,
+                    color: palette.textSecondary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '시험 공부 시간(분리)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.caption(context).copyWith(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: palette.textBody,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${formatTimetableKoreanHm(widget.selectedDateExamSeconds ~/ 60)} (${formatFocusHms(widget.selectedDateExamSeconds)})',
+                    style: AppTextStyles.tabular(
+                      AppTextStyles.caption(context).copyWith(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Row(
             children: <Widget>[
@@ -437,29 +552,6 @@ class _FocusComparisonCardState extends State<FocusComparisonCard> {
             ],
           ),
           const SizedBox(height: 8),
-          _FocusQuoteStrip(
-            quote: page.quote,
-            onTap: widget.onEditQuote,
-          ),
-          if (!hasAnyFocus) ...<Widget>[
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(
-                color: palette.background,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: palette.border, width: 1),
-              ),
-              child: Text(
-                '순공 시간은 수동으로 입력할 수 없어요. 하단 순공·시험 탭에서 타이머를 완료하면 사선(\\\\)으로 자동 기록됩니다.',
-                style: AppTextStyles.caption(context).copyWith(
-                  fontSize: 11,
-                  color: palette.textSecondary,
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 10),
           Wrap(
             spacing: 12,
             runSpacing: 6,
@@ -680,6 +772,21 @@ class _FocusComparisonCardState extends State<FocusComparisonCard> {
               ],
             ),
           ),
+          const SizedBox(height: 8),
+          _FocusQuoteStrip(
+            quote: page.quote,
+            onTap: widget.onEditQuote,
+          ),
+          if (!hasAnyFocus) ...<Widget>[
+            const SizedBox(height: 6),
+            Text(
+              '※ 순공 시간은 하단 순공·시험 탭 타이머로만 사선(\\\\) 자동 기록됩니다.',
+              style: AppTextStyles.caption(context).copyWith(
+                fontSize: 10.5,
+                color: palette.textMuted,
+              ),
+            ),
+          ],
         ],
       ),
     );

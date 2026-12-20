@@ -230,6 +230,18 @@ class DailyPlannerPage {
     return withFocusSlots(next);
   }
 
+  /// 시험 실전(`csat_*`) 슬롯을 순공 비교 뷰에 포함하거나 제외한다(저장 원본은 유지).
+  DailyPlannerPage filterExamFocusSlots({required bool includeExam}) {
+    if (includeExam || focusSlots.isEmpty) return this;
+    final filtered = <int, String>{};
+    focusSlots.forEach((slot, subjectId) {
+      if (!subjectId.startsWith('csat_')) {
+        filtered[slot] = subjectId;
+      }
+    });
+    return withFocusSlots(filtered);
+  }
+
   DailyPlannerPage withSlotSubjects(Map<int, String> next) {
     final sorted = SplayTreeMap<int, String>();
     next.forEach((key, value) {

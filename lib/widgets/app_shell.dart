@@ -84,6 +84,7 @@ class _AppShellState extends State<AppShell> {
   String _activeSessionId = PlannerStorage.defaultSessionId;
   List<StudyLogEntry> _studyLogs = const <StudyLogEntry>[];
   Map<String, int> _dailyFocusSeconds = const <String, int>{};
+  Map<String, int> _dailyExamSeconds = const <String, int>{};
   Map<String, DailyPlannerPage> _dailyPages = const <String, DailyPlannerPage>{};
   CsatSettings _csatSettings = const CsatSettings();
   UniversityGpaData _universityGpa = const UniversityGpaData();
@@ -107,6 +108,7 @@ class _AppShellState extends State<AppShell> {
   bool get _hasExistingStudyData =>
       _sessions.any((s) => s.subjects.isNotEmpty) ||
       _dailyFocusSeconds.values.any((sec) => sec > 0) ||
+      _dailyExamSeconds.values.any((sec) => sec > 0) ||
       _dailyPages.values.any((p) => !p.isEmpty) ||
       _studyLogs.isNotEmpty;
 
@@ -116,12 +118,35 @@ class _AppShellState extends State<AppShell> {
 
   bool get _isSelectedDateToday => _selectedDateKey == focusDateKey(_now());
 
-  int get _selectedDateFocusSeconds =>
+  int get _selectedDateSelfStudySeconds =>
       _dailyFocusSeconds[_selectedDateKey] ?? 0;
+
+  int get _selectedDateExamSeconds => _dailyExamSeconds[_selectedDateKey] ?? 0;
+
+  Map<String, int> get _effectiveDailyFocusSeconds {
+    if (!_userProfile.includeExamInFocus || _dailyExamSeconds.isEmpty) {
+      return _dailyFocusSeconds;
+    }
+    final merged = Map<String, int>.from(_dailyFocusSeconds);
+    _dailyExamSeconds.forEach((dateKey, examSec) {
+      if (examSec > 0) {
+        merged[dateKey] = (merged[dateKey] ?? 0) + examSec;
+      }
+    });
+    return Map<String, int>.unmodifiable(merged);
+  }
+
+  int get _selectedDateFocusSeconds =>
+      _effectiveDailyFocusSeconds[_selectedDateKey] ?? 0;
 
   DailyPlannerPage get _selectedDailyPage =>
       _dailyPages[_selectedDateKey] ??
       DailyPlannerPage(dateKey: _selectedDateKey);
+
+  DailyPlannerPage get _effectiveSelectedDailyPage =>
+      _selectedDailyPage.filterExamFocusSlots(
+        includeExam: _userProfile.includeExamInFocus,
+      );
 
   ExamSession get _activeSession {
     for (final session in _sessions) {
@@ -186,6 +211,7 @@ class _AppShellState extends State<AppShell> {
         await widget.storage.loadActiveSessionId(loadedSessions);
     final loadedLogs = await widget.storage.loadStudyLogs();
     final loadedDailyFocus = await widget.storage.loadDailyFocusSeconds();
+    final loadedDailyExam = await widget.storage.loadDailyExamSeconds();
     final loadedDailyPages = await widget.storage.loadDailyPlannerPages();
     final loadedCsatSettings = await widget.storage.loadCsatSettings();
     final loadedUniversityGpa = await widget.storage.loadUniversityGpa();
@@ -200,6 +226,7 @@ class _AppShellState extends State<AppShell> {
       _activeSessionId = loadedActiveId;
       _studyLogs = loadedLogs;
       _dailyFocusSeconds = loadedDailyFocus;
+      _dailyExamSeconds = loadedDailyExam;
       _dailyPages = loadedDailyPages;
       _csatSettings = loadedCsatSettings;
       _universityGpa = loadedUniversityGpa;
@@ -597,6 +624,13 @@ class _AppShellState extends State<AppShell> {
     await widget.storage.saveUserStudyProfile(updatedProfile);
   }
 
+  Future<void> _updateIncludeExamInFocus(bool include) async {
+    if (_userProfile.includeExamInFocus == include) return;
+    final updatedProfile = _userProfile.copyWith(includeExamInFocus: include);
+    _commitState(() => _userProfile = updatedProfile);
+    await widget.storage.saveUserStudyProfile(updatedProfile);
+  }
+
   Future<String> _exportBackupJson() async {
     final updatedProfile = _userProfile.copyWith(lastBackupAt: _now());
     _commitState(() => _userProfile = updatedProfile);
@@ -621,10 +655,10 @@ class _AppShellState extends State<AppShell> {
       selectedDate: _selectedDate,
       examInfo: _activeSession.examInfo,
       profile: _userProfile,
-      page: _selectedDailyPage,
+      page: _effectiveSelectedDailyPage,
       dailyPages: _dailyPages,
       selectedDateFocusSeconds: _selectedDateFocusSeconds,
-      dailyFocusSeconds: _dailyFocusSeconds,
+      dailyFocusSeconds: _effectiveDailyFocusSeconds,
       studyLogs: _studyLogs,
       subjects: _allSubjectsAcrossSessions,
       journeyStartDate: _journeyStartDate,
@@ -645,7 +679,7 @@ class _AppShellState extends State<AppShell> {
     });
     var focusDays = 0;
     var totalFocusSeconds = 0;
-    _dailyFocusSeconds.forEach((_, sec) {
+    _effectiveDailyFocusSeconds.forEach((_, sec) {
       if (sec > 0) {
         focusDays++;
         totalFocusSeconds += sec;
@@ -676,8 +710,9 @@ class _AppShellState extends State<AppShell> {
 
     final now = _now();
     final todayKey = focusDateKey(now);
-    final updatedDaily = Map<String, int>.from(_dailyFocusSeconds);
-    updatedDaily[todayKey] = (updatedDaily[todayKey] ?? 0) + elapsedSeconds;
+    final updatedExamDaily = Map<String, int>.from(_dailyExamSeconds);
+    updatedExamDaily[todayKey] =
+        (updatedExamDaily[todayKey] ?? 0) + elapsedSeconds;
 
     final activePreset = _csatSettings.activePreset;
     final updatedSettings = _csatSettings.markCompleted(todayKey, period.id);
@@ -713,13 +748,13 @@ class _AppShellState extends State<AppShell> {
     });
 
     _commitState(() {
-      _dailyFocusSeconds = updatedDaily;
+      _dailyExamSeconds = updatedExamDaily;
       _csatSettings = updatedSettings;
       _studyLogs = updatedLogs;
       _dailyPages = updatedDailyPages;
     });
 
-    await widget.storage.saveDailyFocusSeconds(updatedDaily);
+    await widget.storage.saveDailyExamSeconds(updatedExamDaily);
     await widget.storage.saveCsatSettings(updatedSettings);
     await widget.storage.saveStudyLogs(updatedLogs);
     await widget.storage.saveDailyPlannerPages(updatedDailyPages);
@@ -769,7 +804,11 @@ class _AppShellState extends State<AppShell> {
           selectedDate: _selectedDate,
           isSelectedDateToday: _isSelectedDateToday,
           selectedDateFocusSeconds: _selectedDateFocusSeconds,
-          dailyFocusSeconds: _dailyFocusSeconds,
+          selectedDateSelfStudySeconds: _selectedDateSelfStudySeconds,
+          selectedDateExamSeconds: _selectedDateExamSeconds,
+          dailyFocusSeconds: _effectiveDailyFocusSeconds,
+          includeExamInFocus: _userProfile.includeExamInFocus,
+          onToggleIncludeExamInFocus: _updateIncludeExamInFocus,
           clock: widget.clock,
           dndService: _dndService,
           wakeService: _wakeService,
@@ -807,6 +846,8 @@ class _AppShellState extends State<AppShell> {
           wakeService: _wakeService,
           focusLockService: _focusLockService,
           keepScreenOn: _userProfile.keepScreenOn,
+          includeExamInFocus: _userProfile.includeExamInFocus,
+          onToggleIncludeExamInFocus: _updateIncludeExamInFocus,
           clock: widget.clock,
           embeddedInTab: true,
           themeMode: widget.themeMode,
@@ -826,7 +867,11 @@ class _AppShellState extends State<AppShell> {
           dailyPage: _selectedDailyPage,
           dailyPages: _dailyPages,
           selectedDateFocusSeconds: _selectedDateFocusSeconds,
-          dailyFocusSeconds: _dailyFocusSeconds,
+          selectedDateSelfStudySeconds: _selectedDateSelfStudySeconds,
+          selectedDateExamSeconds: _selectedDateExamSeconds,
+          dailyFocusSeconds: _effectiveDailyFocusSeconds,
+          includeExamInFocus: _userProfile.includeExamInFocus,
+          onToggleIncludeExamInFocus: _updateIncludeExamInFocus,
           weekStartOnMonday: _weekStartOnMonday,
           onToggleWeekStartOnMonday: _updateWeekStartOnMonday,
           journeyStartDate: _journeyStartDate,

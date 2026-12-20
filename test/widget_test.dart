@@ -2606,11 +2606,11 @@ void main() {
     expect(find.byKey(const Key('weekly_timetable_grid')), findsOneWidget);
     expect(find.byKey(const Key('tt_gpa_summary_card')), findsOneWidget);
 
-    // 설정 시트에서 기본 시간 범위 및 앞뒤 확장: 08:00 ~ 23:00
+    // 설정 시트에서 기본 시간 범위 및 앞뒤 확장: AM 8:00 ~ PM 11:00
     await _openTimetableSettingsSheet(tester);
     expect(
       tester.widget<Text>(find.byKey(const Key('tt_time_range_text'))).data,
-      '09:00 ~ 22:00',
+      'AM 9:00 ~ PM 10:00',
     );
     await tester.tap(find.byKey(const Key('tt_start_earlier')));
     await tester.pumpAndSettle();
@@ -2618,7 +2618,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       tester.widget<Text>(find.byKey(const Key('tt_time_range_text'))).data,
-      '08:00 ~ 23:00',
+      'AM 8:00 ~ PM 11:00',
     );
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
@@ -2726,7 +2726,7 @@ void main() {
     await _openTimetableSettingsSheet(tester);
     expect(
       tester.widget<Text>(find.byKey(const Key('tt_time_range_text'))).data,
-      '08:00 ~ 23:00',
+      'AM 8:00 ~ PM 11:00',
     );
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
@@ -2841,10 +2841,10 @@ void main() {
     await _openTimetableSettingsSheet(tester);
     expect(
       tester.widget<Text>(find.byKey(const Key('tt_time_range_text'))).data,
-      '06:00 ~ 23:00',
+      'AM 6:00 ~ PM 11:00',
     );
 
-    // 2) 교시 프리셋 '공시 3블록 (90분)' 적용 -> 08:00 ~ 23:00 확인
+    // 2) 교시 프리셋 '공시 3블록 (90분)' 적용 -> AM 8:00 ~ PM 11:00 확인
     await tester.tap(find.byKey(const Key('tt_bell_settings_button')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(
@@ -2859,7 +2859,7 @@ void main() {
     await _openTimetableSettingsSheet(tester);
     expect(
       tester.widget<Text>(find.byKey(const Key('tt_time_range_text'))).data,
-      '08:00 ~ 23:00',
+      'AM 8:00 ~ PM 11:00',
     );
 
     // 3) 시간표 상단 제목 편집
@@ -4987,6 +4987,309 @@ void main() {
 
     expect(find.byKey(const Key('study_share_card_sheet')), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  test('시험 시간 순공 통합/분리 모델·저장·백업 및 시간표 7일(월~일)·AM/PM 헬퍼를 검증한다', () async {
+    // 1) UserStudyProfile.includeExamInFocus 기본값 true 및 JSON 왕복
+    const defaultProfile = UserStudyProfile();
+    expect(defaultProfile.includeExamInFocus, isTrue);
+    final splitProfile = defaultProfile.copyWith(includeExamInFocus: false);
+    final restoredProfile = UserStudyProfile.fromJson(splitProfile.toJson());
+    expect(restoredProfile.includeExamInFocus, isFalse);
+
+    // 2) DailyPlannerPage.filterExamFocusSlots 비파괴 필터링
+    final basePage = DailyPlannerPage(
+      dateKey: '2026-12-20',
+      slotSubjects: const <int, String>{18: 'sub_math'},
+      focusSlots: const <int, String>{
+        18: 'sub_math',
+        24: 'csat_korean',
+      },
+    );
+    final includedPage = basePage.filterExamFocusSlots(includeExam: true);
+    expect(includedPage.focusSlots.length, 2);
+    final excludedPage = basePage.filterExamFocusSlots(includeExam: false);
+    expect(excludedPage.focusSlots.length, 1);
+    expect(excludedPage.focusSlots.containsKey(18), isTrue);
+    expect(excludedPage.focusSlots.containsKey(24), isFalse);
+    expect(basePage.focusSlots.length, 2);
+
+    // 3) PlannerStorage dailyExamSeconds 저장/복원 + JSON 전체 백업 왕복
+    final prefs = await SharedPreferences.getInstance();
+    final storage = PlannerStorage(preferences: prefs);
+    await storage.saveDailyExamSeconds(const <String, int>{
+      '2026-12-20': 120,
+    });
+    final loadedExam = await storage.loadDailyExamSeconds();
+    expect(loadedExam['2026-12-20'], 120);
+
+    final backupJson = await storage.exportFullBackupJson(
+      now: DateTime(2026, 12, 20, 12, 0),
+    );
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final freshPrefs = await SharedPreferences.getInstance();
+    final freshStorage = PlannerStorage(preferences: freshPrefs);
+    final restoreResult = await freshStorage.importFullBackupJson(backupJson);
+    expect(restoreResult.exportedAt, isNotNull);
+    final restoredExam = await freshStorage.loadDailyExamSeconds();
+    expect(restoredExam['2026-12-20'], 120);
+
+    // 4) AM/PM 포맷 헬퍼
+    expect(formatHourAmPm(0), 'AM 12');
+    expect(formatHourAmPm(9), 'AM 9');
+    expect(formatHourAmPm(12), 'PM 12');
+    expect(formatHourAmPm(13), 'PM 1');
+    expect(formatHourAmPm(22), 'PM 10');
+    expect(formatHourAmPm(24), 'AM 12');
+    expect(formatMinuteOfDayAmPm(540), 'AM 9:00');
+    expect(formatMinuteOfDayAmPm(770), 'PM 12:50');
+    expect(formatMinuteOfDayAmPm(1320), 'PM 10:00');
+
+    // 5) TimetableBellSettings showWeekend 7일 기본값 및 레거시 마이그레이션
+    expect(TimetableBellSettings().showWeekend, isTrue);
+    final legacySettings = TimetableBellSettings.fromJson(
+      const <String, dynamic>{'showWeekend': false},
+    );
+    expect(legacySettings.showWeekend, isTrue);
+    final v2Settings = TimetableBellSettings.fromJson(
+      const <String, dynamic>{
+        'showWeekend': false,
+        'weekendDefaultVersion': 2,
+      },
+    );
+    expect(v2Settings.showWeekend, isFalse);
+  });
+
+  testWidgets(
+      'Focus 첫 화면 순서 및 시험 시간 순공 포함/분리 ON/OFF 토글을 360px 4테마에서 검증한다',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final fixedNow = DateTime(2026, 12, 20, 10, 30);
+    const todayKey = '2026-12-20';
+
+    final prefs = await SharedPreferences.getInstance();
+    final storage = PlannerStorage(preferences: prefs);
+    await storage.saveDailyFocusSeconds(const <String, int>{todayKey: 60});
+    await storage.saveDailyExamSeconds(const <String, int>{todayKey: 120});
+    await storage.saveDailyPlannerPages(<String, DailyPlannerPage>{
+      todayKey: DailyPlannerPage(
+        dateKey: todayKey,
+        focusSlots: const <int, String>{
+          18: 'sub_self',
+          24: 'csat_korean',
+        },
+      ),
+    });
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        enableMobileAds: false,
+        clock: () => fixedNow,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 기본값 ON(시험 포함): 순공 탭 히어로 00:03:00
+    expect(
+      tester.widget<Text>(find.byKey(const Key('today_focus_time'))).data,
+      '00:03:00',
+    );
+    expect(find.byKey(const Key('hero_separate_exam_time')), findsNothing);
+
+    // 플래너 -> Focus 서브탭 이동: 첫 화면에 FocusComparisonCard가 WeeklyStripNavigator보다 위
+    await _goPlannerSubTab(tester, const Key('planner_tab_focus'));
+    final compareTop =
+        tester.getTopLeft(find.byKey(const Key('focus_comparison_card'))).dy;
+    final stripTop =
+        tester.getTopLeft(find.byKey(const Key('weekly_strip_navigator'))).dy;
+    expect(compareTop, lessThan(stripTop));
+    expect(find.text('계획 달성'), findsOneWidget);
+    expect(find.text('계획 외 순공'), findsAtLeastNWidgets(1));
+    expect(
+      tester.getBottomRight(find.byKey(const Key('focus_diff_extra_text'))).dy,
+      lessThanOrEqualTo(640),
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const Key('focus_tab_actual_focus_time')))
+          .data,
+      '00시간 03분',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('focus_diff_extra_text'))).data,
+      '20분',
+    );
+    expect(find.byKey(const Key('focus_separate_exam_row')), findsNothing);
+
+    // 시험 분리 OFF 토글
+    await tester.tap(find.byKey(const Key('focus_toggle_exam_in_focus')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Text>(find.byKey(const Key('focus_tab_actual_focus_time')))
+          .data,
+      '00시간 01분',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('focus_diff_extra_text'))).data,
+      '10분',
+    );
+    expect(find.byKey(const Key('focus_separate_exam_row')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('focus_separate_exam_row')),
+        matching: find.textContaining('00:02:00'),
+      ),
+      findsOneWidget,
+    );
+
+    // 4개 테마 순회 무오버플로우 확인
+    for (var i = 0; i < 4; i++) {
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const Key('planner_toggle_theme_button')));
+      await tester.pumpAndSettle();
+    }
+
+    // 순공 탭 반영 확인
+    await _goBottomTab(tester, '순공');
+    expect(
+      tester.widget<Text>(find.byKey(const Key('today_focus_time'))).data,
+      '00:01:00',
+    );
+    expect(find.byKey(const Key('hero_separate_exam_time')), findsOneWidget);
+
+    // 시험 탭 스위치 동기화 확인
+    await _goBottomTab(tester, '시험');
+    await tester.ensureVisible(
+      find.byKey(const Key('csat_include_exam_in_focus_switch')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Switch>(
+            find.byKey(const Key('csat_include_exam_in_focus_switch')),
+          )
+          .value,
+      isFalse,
+    );
+
+    // 앱 재시작 후 영구 저장 확인
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        key: UniqueKey(),
+        enableMobileAds: false,
+        clock: () => fixedNow,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('today_focus_time'))).data,
+      '00:01:00',
+    );
+    expect(find.byKey(const Key('hero_separate_exam_time')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      '시간표 월~일 7일 기본, AM/PM 시간 표기 및 한눈에 보기 압축 토글을 360px 4테마에서 검증한다',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final prefs = await SharedPreferences.getInstance();
+    final storage = PlannerStorage(preferences: prefs);
+    final seededStore = const WeeklyTimetableStore().upsertBlocks(
+      <WeeklyTimetableBlock>[
+        WeeklyTimetableBlock(
+          id: 'wk_sat',
+          dayOfWeek: 6,
+          startMinute: 600,
+          endMinute: 720,
+          subjectName: '토요모의',
+          colorIndex: 1,
+        ),
+        WeeklyTimetableBlock(
+          id: 'wk_sun',
+          dayOfWeek: 7,
+          startMinute: 840,
+          endMinute: 960,
+          subjectName: '일요복습',
+          colorIndex: 3,
+        ),
+      ],
+    );
+    await storage.saveWeeklyTimetable(seededStore);
+
+    await tester.pumpWidget(
+      const Grade5PlannerApp(enableMobileAds: false),
+    );
+    await tester.pumpAndSettle();
+    await _goBottomTab(tester, '시간표');
+
+    // 월~일 7일 헤더 및 요약 라벨 검증
+    for (final day in const <String>['월', '화', '수', '목', '금', '토', '일']) {
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('weekly_timetable_grid')),
+          matching: find.text(day),
+        ),
+        findsOneWidget,
+      );
+    }
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tt_grid_summary_label'))).data,
+      '월~일 · AM 9 ~ PM 10',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tt_hour_label_9'))).data,
+      'AM 9',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tt_hour_label_12'))).data,
+      'PM 12',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tt_hour_label_13'))).data,
+      'PM 1',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tt_hour_label_21'))).data,
+      'PM 9',
+    );
+
+    final normalHeight =
+        tester.getSize(find.byKey(const Key('tt_grid_body_box'))).height;
+    expect(find.byKey(const Key('tt_block_wk_sat')), findsOneWidget);
+    expect(find.byKey(const Key('tt_block_wk_sun')), findsOneWidget);
+
+    // 한눈에 보기 ON -> 높이 대폭 축소 & 뷰포트 내 수용 검증
+    await tester.tap(find.byKey(const Key('tt_compact_view_button')));
+    await tester.pumpAndSettle();
+    final compactHeight =
+        tester.getSize(find.byKey(const Key('tt_grid_body_box'))).height;
+    expect(compactHeight, lessThan(normalHeight));
+    expect(
+      tester.getBottomRight(find.byKey(const Key('weekly_timetable_grid'))).dy,
+      lessThanOrEqualTo(640),
+    );
+    expect(find.text('일반 뷰'), findsOneWidget);
+
+    // 4개 테마 순회 무오버플로우 확인
+    for (var i = 0; i < 4; i++) {
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const Key('tt_toggle_theme_button')));
+      await tester.pumpAndSettle();
+    }
   });
 }
 

@@ -52,6 +52,7 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
   final GlobalKey _boundaryKey = GlobalKey();
   String? _activeStampSubject;
   bool _isExporting = false;
+  bool _isCompactView = false;
   bool? _gpaModeOverride;
 
   TimetableImagePicker get _picker =>
@@ -681,6 +682,79 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
             ),
           ),
         ],
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 2, 8),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  '${page.settings.showWeekend ? '월~일' : '월~금'} · ${formatHourAmPm(page.settings.startHour)} ~ ${formatHourAmPm(page.settings.endHour)}',
+                  key: const Key('tt_grid_summary_label'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.tabular(
+                    AppTextStyles.caption(context).copyWith(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Material(
+                color: _isCompactView ? palette.primary : palette.surface,
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const Key('tt_compact_view_button'),
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    setState(() => _isCompactView = !_isCompactView);
+                  },
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  child: Container(
+                    height: 28,
+                    padding: const EdgeInsets.symmetric(horizontal: 9),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      border: Border.all(
+                        color:
+                            _isCompactView ? palette.primary : palette.border,
+                        width: 1,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(
+                          _isCompactView
+                              ? Icons.unfold_more_rounded
+                              : Icons.crop_free_rounded,
+                          size: 13.5,
+                          color: _isCompactView
+                              ? palette.onPrimary
+                              : palette.textPrimary,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          _isCompactView ? '일반 뷰' : '한눈에 보기',
+                          style: AppTextStyles.caption(context).copyWith(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: _isCompactView
+                                ? palette.onPrimary
+                                : palette.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
         RepaintBoundary(
           key: _boundaryKey,
           child: Container(
@@ -717,6 +791,7 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
                   ),
                 _WeeklyTimetableGrid(
                   page: page,
+                  compact: _isCompactView,
                   onTapEmptySlot: (day, startMinute) {
                     if (_activeStampSubject != null) {
                       _stampAtEmptySlot(day, startMinute);
@@ -1339,7 +1414,7 @@ class _TimetableSettingsSheetState extends State<_TimetableSettingsSheet> {
                           ),
                         ),
                         Text(
-                          '${formatMinuteOfDay(_startHour * 60)} ~ ${formatMinuteOfDay(_endHour * 60)}',
+                          '${formatMinuteOfDayAmPm(_startHour * 60)} ~ ${formatMinuteOfDayAmPm(_endHour * 60)}',
                           key: const Key('tt_time_range_text'),
                           style: AppTextStyles.tabular(
                             AppTextStyles.caption(context).copyWith(
@@ -1594,9 +1669,9 @@ class _WeeklyTimetableGrid extends StatelessWidget {
     required this.page,
     required this.onTapEmptySlot,
     required this.onTapBlock,
+    this.compact = false,
   });
 
-  static const double _timeColumnWidth = 36;
   static const double _hourHeight = 52;
   static const List<String> _dayLabels = <String>[
     '월',
@@ -1611,6 +1686,7 @@ class _WeeklyTimetableGrid extends StatelessWidget {
   final WeeklyTimetablePage page;
   final void Function(int dayOfWeek, int startMinute) onTapEmptySlot;
   final ValueChanged<WeeklyTimetableBlock> onTapBlock;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -1618,7 +1694,16 @@ class _WeeklyTimetableGrid extends StatelessWidget {
     final settings = page.settings;
     final dayCount = settings.showWeekend ? 7 : 5;
     final hoursCount = settings.endHour - settings.startHour;
-    final totalHeight = hoursCount * _hourHeight;
+    final double timeColWidth = compact ? 38.0 : 40.0;
+    final double headerHeight = compact ? 24.0 : 28.0;
+    final media = MediaQuery.of(context);
+    final usableHeight =
+        media.size.height - media.padding.top - media.padding.bottom;
+    final targetGridBodyHeight = math.max(220.0, usableHeight - 260.0);
+    final double hourHeight = compact
+        ? (targetGridBodyHeight / math.max(1, hoursCount)).clamp(16.0, 34.0)
+        : _hourHeight;
+    final totalHeight = hoursCount * hourHeight;
     final visibleStartMin = settings.visibleStartMinute;
     final visibleEndMin = settings.visibleEndMinute;
     final lunchRange = settings.lunchRange;
@@ -1626,13 +1711,13 @@ class _WeeklyTimetableGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final gridWidth =
-            math.max(120.0, constraints.maxWidth - _timeColumnWidth);
+            math.max(120.0, constraints.maxWidth - timeColWidth);
         final dayWidth = gridWidth / dayCount;
 
         return Column(
           children: <Widget>[
             Container(
-              height: 28,
+              height: headerHeight,
               decoration: BoxDecoration(
                 color: palette.surfaceElevated,
                 border: Border(
@@ -1641,7 +1726,7 @@ class _WeeklyTimetableGrid extends StatelessWidget {
               ),
               child: Row(
                 children: <Widget>[
-                  SizedBox(width: _timeColumnWidth),
+                  SizedBox(width: timeColWidth),
                   for (var d = 0; d < dayCount; d++)
                     Container(
                       width: dayWidth,
@@ -1654,7 +1739,7 @@ class _WeeklyTimetableGrid extends StatelessWidget {
                       child: Text(
                         _dayLabels[d],
                         style: AppTextStyles.caption(context).copyWith(
-                          fontSize: 11.5,
+                          fontSize: compact ? 10.5 : 11.5,
                           fontWeight: FontWeight.w600,
                           color: palette.textSecondary,
                         ),
@@ -1664,6 +1749,7 @@ class _WeeklyTimetableGrid extends StatelessWidget {
               ),
             ),
             SizedBox(
+              key: const Key('tt_grid_body_box'),
               height: totalHeight,
               child: Stack(
                 children: <Widget>[
@@ -1671,10 +1757,10 @@ class _WeeklyTimetableGrid extends StatelessWidget {
                     child: RepaintBoundary(
                       child: CustomPaint(
                         painter: _TimetableGridLinesPainter(
-                          timeColumnWidth: _timeColumnWidth,
+                          timeColumnWidth: timeColWidth,
                           dayCount: dayCount,
                           hoursCount: hoursCount,
-                          hourHeight: _hourHeight,
+                          hourHeight: hourHeight,
                           borderColor: palette.border,
                         ),
                       ),
@@ -1684,7 +1770,7 @@ class _WeeklyTimetableGrid extends StatelessWidget {
                     left: 0,
                     top: 0,
                     bottom: 0,
-                    width: _timeColumnWidth,
+                    width: timeColWidth,
                     child: IgnorePointer(
                       child: Column(
                         children: <Widget>[
@@ -1692,20 +1778,37 @@ class _WeeklyTimetableGrid extends StatelessWidget {
                               h < settings.endHour;
                               h++)
                             SizedBox(
-                              height: _hourHeight,
+                              height: hourHeight,
                               child: Align(
                                 alignment: Alignment.topRight,
                                 child: Padding(
-                                  padding: const EdgeInsets.only(
-                                    top: 3,
-                                    right: 5,
-                                  ),
-                                  child: Text(
-                                    '${h > 12 ? h - 12 : h}',
-                                    style: AppTextStyles.tabular(
-                                      AppTextStyles.caption(context).copyWith(
-                                        fontSize: 10.5,
-                                        color: palette.textMuted,
+                                  padding: compact
+                                      ? const EdgeInsets.only(
+                                          top: 1.5,
+                                          right: 3,
+                                          left: 2,
+                                        )
+                                      : const EdgeInsets.only(
+                                          top: 3,
+                                          right: 4,
+                                          left: 2,
+                                        ),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.topRight,
+                                    child: Text(
+                                      formatHourAmPm(h),
+                                      key: Key('tt_hour_label_$h'),
+                                      maxLines: 1,
+                                      style: AppTextStyles.tabular(
+                                        AppTextStyles.caption(context).copyWith(
+                                          fontSize: compact ? 8.5 : 9.5,
+                                          fontWeight: FontWeight.w600,
+                                          letterSpacing: -0.3,
+                                          color: h < 12
+                                              ? palette.textMuted
+                                              : palette.textSecondary,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -1717,7 +1820,7 @@ class _WeeklyTimetableGrid extends StatelessWidget {
                     ),
                   ),
                   Positioned(
-                    left: _timeColumnWidth,
+                    left: timeColWidth,
                     right: 0,
                     top: 0,
                     bottom: 0,
@@ -1730,7 +1833,7 @@ class _WeeklyTimetableGrid extends StatelessWidget {
                                 1)
                             .clamp(1, dayCount);
                         final hour = (settings.startHour +
-                                (details.localPosition.dy / _hourHeight).floor())
+                                (details.localPosition.dy / hourHeight).floor())
                             .clamp(settings.startHour, settings.endHour - 1);
                         onTapEmptySlot(day, hour * 60);
                       },
@@ -1747,11 +1850,12 @@ class _WeeklyTimetableGrid extends StatelessWidget {
                         final clampedEnd =
                             math.min(lunchRange.endMinute, visibleEndMin);
                         final top = ((clampedStart - visibleStartMin) / 60.0) *
-                            _hourHeight;
+                            hourHeight;
                         final height = ((clampedEnd - clampedStart) / 60.0) *
-                            _hourHeight;
+                            hourHeight;
+                        final showLunchLabel = !compact || height >= 13;
                         return Positioned(
-                          left: _timeColumnWidth,
+                          left: timeColWidth,
                           right: 0,
                           top: top,
                           height: height,
@@ -1759,16 +1863,23 @@ class _WeeklyTimetableGrid extends StatelessWidget {
                             child: Container(
                               color: palette.primaryTint.withValues(alpha: 0.25),
                               alignment: Alignment.center,
-                              child: Text(
-                                '점심시간 (${formatMinuteOfDay(lunchRange.startMinute)}~${formatMinuteOfDay(lunchRange.endMinute)})',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTextStyles.caption(context).copyWith(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w600,
-                                  color: palette.textSecondary,
-                                ),
-                              ),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 4),
+                              child: showLunchLabel
+                                  ? Text(
+                                      compact
+                                          ? '점심 ${formatMinuteOfDayAmPm(lunchRange.startMinute)}~${formatMinuteOfDayAmPm(lunchRange.endMinute)}'
+                                          : '점심시간 (${formatMinuteOfDayAmPm(lunchRange.startMinute)}~${formatMinuteOfDayAmPm(lunchRange.endMinute)})',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTextStyles.caption(context)
+                                          .copyWith(
+                                        fontSize: compact ? 8.5 : 10,
+                                        fontWeight: FontWeight.w600,
+                                        color: palette.textSecondary,
+                                      ),
+                                    )
+                                  : null,
                             ),
                           ),
                         );
@@ -1782,6 +1893,8 @@ class _WeeklyTimetableGrid extends StatelessWidget {
                         context: context,
                         block: block,
                         dayWidth: dayWidth,
+                        hourHeight: hourHeight,
+                        timeColWidth: timeColWidth,
                         visibleStartMin: visibleStartMin,
                         visibleEndMin: visibleEndMin,
                       ),
@@ -1798,17 +1911,19 @@ class _WeeklyTimetableGrid extends StatelessWidget {
     required BuildContext context,
     required WeeklyTimetableBlock block,
     required double dayWidth,
+    required double hourHeight,
+    required double timeColWidth,
     required int visibleStartMin,
     required int visibleEndMin,
   }) {
     final clampedStart = math.max(block.startMinute, visibleStartMin);
     final clampedEnd = math.min(block.endMinute, visibleEndMin);
-    final top = ((clampedStart - visibleStartMin) / 60.0) * _hourHeight;
+    final top = ((clampedStart - visibleStartMin) / 60.0) * hourHeight;
     final height = math.max(
-      22.0,
-      ((clampedEnd - clampedStart) / 60.0) * _hourHeight,
+      compact ? 14.0 : 22.0,
+      ((clampedEnd - clampedStart) / 60.0) * hourHeight,
     );
-    final left = _timeColumnWidth + (block.dayOfWeek - 1) * dayWidth + 0.5;
+    final left = timeColWidth + (block.dayOfWeek - 1) * dayWidth + 0.5;
     final width = math.max(12.0, dayWidth - 1.0);
 
     final image = page.resolveImageForBlock(block);
@@ -1821,7 +1936,7 @@ class _WeeklyTimetableGrid extends StatelessWidget {
       left: left,
       top: top + 0.5,
       width: width,
-      height: height - 1,
+      height: math.max(12.0, height - 1),
       child: Material(
         color: hasCover ? palette.surfaceElevated : subjectColor,
         borderRadius: BorderRadius.circular(2),
@@ -1855,10 +1970,15 @@ class _WeeklyTimetableGrid extends StatelessWidget {
                   ),
                 ),
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 5,
-                  vertical: 5,
-                ),
+                padding: compact
+                    ? const EdgeInsets.symmetric(
+                        horizontal: 2.5,
+                        vertical: 1.5,
+                      )
+                    : const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 4,
+                      ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisAlignment: hasCover
@@ -1867,16 +1987,18 @@ class _WeeklyTimetableGrid extends StatelessWidget {
                   children: <Widget>[
                     Text(
                       block.subjectName,
-                      maxLines: 2,
+                      maxLines: compact ? (height >= 24 ? 2 : 1) : 2,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.caption(context).copyWith(
-                        fontSize: 11,
+                        fontSize: compact ? 9.0 : 10.5,
                         fontWeight: FontWeight.w700,
-                        height: 1.2,
+                        height: 1.15,
                         color: const Color(0xFFFFFFFF),
                       ),
                     ),
-                    if (height >= 40 && block.location.isNotEmpty) ...<Widget>[
+                    if (!compact &&
+                        height >= 40 &&
+                        block.location.isNotEmpty) ...<Widget>[
                       const SizedBox(height: 1),
                       Text(
                         block.location,
@@ -1892,7 +2014,7 @@ class _WeeklyTimetableGrid extends StatelessWidget {
                   ],
                 ),
               ),
-              if (hasCover)
+              if (hasCover && (!compact || height >= 20))
                 Positioned(
                   top: 2,
                   right: 2,
@@ -1902,10 +2024,15 @@ class _WeeklyTimetableGrid extends StatelessWidget {
                           ? 'tt_block_override_badge_${block.id}'
                           : 'tt_block_shared_badge_${block.id}',
                     ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 1,
-                    ),
+                    padding: compact
+                        ? const EdgeInsets.symmetric(
+                            horizontal: 3,
+                            vertical: 0.5,
+                          )
+                        : const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 1,
+                          ),
                     decoration: BoxDecoration(
                       color: isOverride
                           ? palette.primary
@@ -1914,10 +2041,10 @@ class _WeeklyTimetableGrid extends StatelessWidget {
                     ),
                     child: Text(
                       isOverride ? '개별' : '공통',
-                      style: const TextStyle(
-                        fontSize: 8.5,
+                      style: TextStyle(
+                        fontSize: compact ? 7.5 : 8.5,
                         fontWeight: FontWeight.w700,
-                        color: Color(0xFFFFFFFF),
+                        color: const Color(0xFFFFFFFF),
                         height: 1.2,
                       ),
                     ),
@@ -2261,13 +2388,21 @@ class _BellSettingsSheetState extends State<_BellSettingsSheet> {
                 const SizedBox(height: AppSpacing.sectionGap),
                 Row(
                   children: <Widget>[
-                    Text(
-                      '1교시 시작 시각',
-                      style: AppTextStyles.bodySemiBold(context),
+                    Expanded(
+                      child: Text(
+                        '1교시 시작 시각',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.bodySemiBold(context),
+                      ),
                     ),
-                    const Spacer(),
                     IconButton(
                       key: const Key('tt_bell_start_minus'),
+                      padding: const EdgeInsets.all(6),
+                      constraints: const BoxConstraints(
+                        minWidth: 34,
+                        minHeight: 34,
+                      ),
                       onPressed: () {
                         setState(() {
                           _firstStartMinute =
@@ -2276,14 +2411,24 @@ class _BellSettingsSheetState extends State<_BellSettingsSheet> {
                       },
                       icon: const Icon(Icons.remove_circle_outline, size: 20),
                     ),
-                    Text(
-                      formatMinuteOfDay(_firstStartMinute),
-                      style: AppTextStyles.tabular(
-                        AppTextStyles.bodySemiBold(context),
+                    Flexible(
+                      flex: 0,
+                      child: Text(
+                        formatMinuteOfDayAmPm(_firstStartMinute),
+                        maxLines: 1,
+                        style: AppTextStyles.tabular(
+                          AppTextStyles.bodySemiBold(context)
+                              .copyWith(fontSize: 13.5),
+                        ),
                       ),
                     ),
                     IconButton(
                       key: const Key('tt_bell_start_plus'),
+                      padding: const EdgeInsets.all(6),
+                      constraints: const BoxConstraints(
+                        minWidth: 34,
+                        minHeight: 34,
+                      ),
                       onPressed: () {
                         setState(() {
                           _firstStartMinute =
@@ -2406,7 +2551,7 @@ class _BellSettingsSheetState extends State<_BellSettingsSheet> {
                         children: <Widget>[
                           for (final slot in previewPeriods.take(6))
                             Text(
-                              '${slot.periodNumber}교시 ${slot.rangeText}',
+                              '${slot.periodNumber}교시 ${slot.amPmRangeText}',
                               style: AppTextStyles.tabular(
                                 AppTextStyles.caption(context)
                                     .copyWith(fontSize: 11),
@@ -2969,6 +3114,7 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
                             key: Key('tt_block_day_$d'),
                             label: _dayLabels[d - 1],
                             selected: _selectedDays.contains(d),
+                            horizontalPadding: maxDays >= 7 ? 4 : 10,
                             onTap: () => _toggleDay(d),
                           ),
                         ),
@@ -3006,7 +3152,7 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
                         for (final slot in periods)
                           _MiniChoiceChip(
                             key: Key('tt_pick_period_${slot.periodNumber}'),
-                            label: '${slot.periodNumber}교시 (${slot.rangeText})',
+                            label: '${slot.periodNumber}교시 (${slot.amPmRangeText})',
                             selected: _selectedPeriod == slot.periodNumber,
                             onTap: () => setState(
                               () => _selectedPeriod = slot.periodNumber,
@@ -3253,11 +3399,13 @@ class _MiniChoiceChip extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.horizontalPadding = 10,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final double horizontalPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -3275,7 +3423,10 @@ class _MiniChoiceChip extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          padding: EdgeInsets.symmetric(
+            horizontal: horizontalPadding,
+            vertical: 7,
+          ),
           child: Text(
             label,
             textAlign: TextAlign.center,
@@ -3317,25 +3468,30 @@ class _MinuteStepperCard extends StatelessWidget {
       child: Row(
         children: <Widget>[
           Text(label, style: AppTextStyles.caption(context)),
-          const Spacer(),
+          const SizedBox(width: 4),
           IconButton(
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+            constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
             onPressed: () => onChanged(minute - 10),
             icon: const Icon(Icons.remove, size: 16),
           ),
-          Text(
-            formatMinuteOfDay(minute),
-            style: AppTextStyles.tabular(
-              AppTextStyles.caption(context).copyWith(
-                fontWeight: FontWeight.w700,
-                color: palette.textPrimary,
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                formatMinuteOfDayAmPm(minute),
+                style: AppTextStyles.tabular(
+                  AppTextStyles.caption(context).copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: palette.textPrimary,
+                  ),
+                ),
               ),
             ),
           ),
           IconButton(
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+            constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
             onPressed: () => onChanged(minute + 10),
             icon: const Icon(Icons.add, size: 16),
           ),
