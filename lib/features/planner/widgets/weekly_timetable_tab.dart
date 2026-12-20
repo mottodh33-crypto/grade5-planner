@@ -16,6 +16,7 @@ import '../../../theme/app_colors.dart';
 import '../../../theme/app_text_styles.dart';
 import '../../../theme/app_tokens.dart';
 import '../../../widgets/flat_card.dart';
+import '../../../widgets/pressable_scale.dart';
 import '../../../widgets/segmented_pill_bar.dart';
 import '../../../widgets/theme_mode_button.dart';
 
@@ -532,7 +533,7 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(4, 2, 0, 10),
+          padding: const EdgeInsets.only(bottom: AppSpacing.innerGap),
           child: Row(
             children: <Widget>[
               Expanded(
@@ -543,7 +544,7 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       vertical: 4,
-                      horizontal: 2,
+                      horizontal: 0,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -683,7 +684,7 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
           ),
         ],
         Padding(
-          padding: const EdgeInsets.fromLTRB(4, 0, 2, 8),
+          padding: const EdgeInsets.only(bottom: AppSpacing.innerGap),
           child: Row(
             children: <Widget>[
               Expanded(
@@ -701,8 +702,10 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              Material(
+              const SizedBox(width: AppSpacing.innerGap),
+              PressableScale(
+                pressedScale: 0.95,
+                child: Material(
                 color: _isCompactView ? palette.primary : palette.surface,
                 borderRadius: BorderRadius.circular(AppRadius.pill),
                 clipBehavior: Clip.antiAlias,
@@ -751,6 +754,7 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
                     ),
                   ),
                 ),
+              ),
               ),
             ],
           ),
@@ -808,7 +812,7 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
             ),
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.sectionGap),
         _TimetableGpaSummaryCard(
           isUniversityView: isUniversityView,
           sessions: widget.sessions,
@@ -857,7 +861,7 @@ class _TimetableGpaSummaryCard extends StatelessWidget {
         onTap: onOpenCalculator,
         borderRadius: BorderRadius.circular(AppRadius.card),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 16, 14, 18),
+          padding: const EdgeInsets.all(AppSpacing.cardPadding),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
@@ -1699,7 +1703,7 @@ class _WeeklyTimetableGrid extends StatelessWidget {
     final media = MediaQuery.of(context);
     final usableHeight =
         media.size.height - media.padding.top - media.padding.bottom;
-    final targetGridBodyHeight = math.max(220.0, usableHeight - 260.0);
+    final targetGridBodyHeight = math.max(200.0, usableHeight - 280.0);
     final double hourHeight = compact
         ? (targetGridBodyHeight / math.max(1, hoursCount)).clamp(16.0, 34.0)
         : _hourHeight;

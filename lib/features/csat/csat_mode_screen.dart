@@ -12,6 +12,7 @@ import '../../theme/app_text_styles.dart';
 import '../../theme/app_tokens.dart';
 import '../../utils/focus_time_formatter.dart';
 import '../../widgets/flat_card.dart';
+import '../../widgets/pressable_scale.dart';
 import '../../widgets/progress_bar.dart';
 import '../../widgets/segmented_pill_bar.dart';
 import '../../widgets/theme_mode_button.dart';
@@ -499,7 +500,7 @@ class _CsatModeScreenState extends State<CsatModeScreen>
                     onStartPeriod: _startPeriodTimer,
                     onDeletePeriod: _deleteManualPeriod,
                   ),
-                  const SizedBox(height: AppSpacing.elementGap),
+                  const SizedBox(height: AppSpacing.sectionGap),
                   _CsatDndSettingsCard(
                     autoDndEnabled: _settings.autoDndEnabled,
                     availability: _dndAvailability,
@@ -513,7 +514,7 @@ class _CsatModeScreenState extends State<CsatModeScreen>
                     onSelectPreset: _selectPreset,
                     onOpenPicker: _openPresetPicker,
                   ),
-                  const SizedBox(height: AppSpacing.elementGap),
+                  const SizedBox(height: AppSpacing.sectionGap),
                 FlatCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -534,25 +535,31 @@ class _CsatModeScreenState extends State<CsatModeScreen>
                               key: const Key('csat_reset_date_button'),
                               onPressed: _resetExamDate,
                               style: TextButton.styleFrom(
-                                minimumSize: const Size(0, 36),
+                                minimumSize: const Size(
+                                  0,
+                                  AppSpacing.buttonMinHeight,
+                                ),
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
+                                  horizontal: AppSpacing.innerGap,
                                 ),
                               ),
                               child: Text(
                                 activePreset.id == 'csat' ? '기본 수능일' : '지우기',
                               ),
                             ),
-                            const SizedBox(width: 4),
+                            const SizedBox(width: AppSpacing.buttonGap),
                           ],
                           OutlinedButton(
                             key: const Key('csat_pick_date_button'),
                             onPressed: _pickExamDate,
                             style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(0, 40),
+                              minimumSize: const Size(
+                                0,
+                                AppSpacing.buttonMinHeight,
+                              ),
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
+                                horizontal: AppSpacing.cardPadding,
+                                vertical: AppSpacing.innerGap,
                               ),
                             ),
                             child: const Text('날짜 변경'),
@@ -670,18 +677,21 @@ class _CsatModeScreenState extends State<CsatModeScreen>
                   style: AppTextStyles.caption(context),
                 ),
                 if (allPeriods.isNotEmpty) ...<Widget>[
-                  const SizedBox(height: AppSpacing.elementGap),
-                  FilledButton.icon(
-                    key: const Key('csat_start_full_exam_button'),
-                    onPressed: () => _startPeriodSequence(
-                      allPeriods,
-                      examTitle: activePreset.name,
-                    ),
-                    icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                    label: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        '1교시~${allPeriods.length}교시 자동 연속 시작 (총 $totalAutoMinutes분)',
+                  const SizedBox(height: AppSpacing.innerGap),
+                  PressableScale(
+                    pressedScale: 0.96,
+                    child: FilledButton.icon(
+                      key: const Key('csat_start_full_exam_button'),
+                      onPressed: () => _startPeriodSequence(
+                        allPeriods,
+                        examTitle: activePreset.name,
+                      ),
+                      icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                      label: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '1교시~${allPeriods.length}교시 자동 연속 시작 (총 $totalAutoMinutes분)',
+                        ),
                       ),
                     ),
                   ),

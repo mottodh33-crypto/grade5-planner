@@ -11,6 +11,7 @@ import '../../../theme/app_text_styles.dart';
 import '../../../theme/app_tokens.dart';
 import '../../../utils/yearly_rgb_palette.dart';
 import '../../../widgets/flat_card.dart';
+import '../../../widgets/pressable_scale.dart';
 
 /// 365(또는 366)일 여정을 중복 없는 360° RGB 스펙트럼 호로 그리는 오리지널 원형 차트 페인터.
 class YearlyRgbWheelPainter extends CustomPainter {
@@ -891,8 +892,27 @@ class _MonthlyAttendanceBarChart extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     final selectedItem = _findSelectedItem();
+    final selectedIndex = counts.indexOf(selectedItem).clamp(0, counts.length - 1);
+    final prevItem = selectedIndex > 0 ? counts[selectedIndex - 1] : null;
+    final deltaDays = prevItem != null
+        ? selectedItem.recordedDays - prevItem.recordedDays
+        : null;
+    final String deltaLabel;
+    if (deltaDays == null) {
+      deltaLabel = '여정 첫 달';
+    } else if (deltaDays > 0) {
+      deltaLabel = '▲ +$deltaDays일 전월 대비';
+    } else if (deltaDays < 0) {
+      deltaLabel = '▼ $deltaDays일 전월 대비';
+    } else {
+      deltaLabel = '— 전월과 동일';
+    }
     final isSelectedBest =
         bestMonth != null && bestMonth!.month == selectedItem.month;
+    final tooltipAlignX = counts.length <= 1
+        ? 0.0
+        : (-1.0 + 2.0 * (selectedIndex / (counts.length - 1)))
+            .clamp(-0.88, 0.88);
 
     return Column(
       key: const Key('yearly_monthly_bar_chart'),
@@ -946,7 +966,50 @@ class _MonthlyAttendanceBarChart extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.elementGap),
+        const SizedBox(height: AppSpacing.innerGap),
+        AnimatedAlign(
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment(tooltipAlignX, 0.0),
+          child: Container(
+            key: const Key('monthly_bar_tooltip'),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(AppRadius.control),
+              border: Border.all(color: palette.primary, width: 1),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  '${selectedItem.month}월 · ${selectedItem.recordedDays}일',
+                  style: AppTextStyles.tabular(
+                    AppTextStyles.caption(context).copyWith(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ),
+                Text(
+                  deltaLabel,
+                  style: AppTextStyles.tabular(
+                    AppTextStyles.caption(context).copyWith(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: (deltaDays != null && deltaDays > 0)
+                          ? palette.primary
+                          : palette.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.innerGap),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -1171,39 +1234,44 @@ class _MonthlyBarColumn extends StatelessWidget {
       fillColor = palette.primary.withValues(alpha: 0.38);
     }
 
-    return GestureDetector(
-      key: Key('monthly_bar_${item.month}'),
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: SizedBox(
-        height: plotHeight,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2.5),
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            child: Stack(
+    return PressableScale(
+      pressedScale: 0.94,
+      child: GestureDetector(
+        key: Key('monthly_bar_${item.month}'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          height: plotHeight,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2.5),
+            child: Align(
               alignment: Alignment.bottomCenter,
-              children: <Widget>[
-                Container(
-                  height: capacityHeight,
-                  decoration: BoxDecoration(
-                    color: palette.surfaceElevated.withValues(alpha: 0.7),
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(6),
-                    ),
-                  ),
-                ),
-                if (filledHeight > 0)
+              child: Stack(
+                alignment: Alignment.bottomCenter,
+                children: <Widget>[
                   Container(
-                    height: filledHeight,
+                    height: capacityHeight,
                     decoration: BoxDecoration(
-                      color: fillColor,
+                      color: palette.surfaceElevated.withValues(alpha: 0.7),
                       borderRadius: const BorderRadius.vertical(
                         top: Radius.circular(6),
                       ),
                     ),
                   ),
-              ],
+                  if (filledHeight > 0)
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 260),
+                      curve: Curves.easeOutCubic,
+                      height: filledHeight,
+                      decoration: BoxDecoration(
+                        color: fillColor,
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(6),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

@@ -11,6 +11,7 @@ import '../../../theme/app_tokens.dart';
 import '../../../widgets/exam_session_bar.dart';
 import '../../../widgets/flat_card.dart';
 import '../../../widgets/segmented_pill_bar.dart';
+import '../../../widgets/study_skeleton.dart';
 import '../../../widgets/theme_mode_button.dart';
 import '../planner/widgets/subject_form_sheet.dart';
 import 'widgets/grade_summary_card.dart';
@@ -161,12 +162,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
         ],
       ),
       body: widget.isLoading
-          ? Center(
-              child: CircularProgressIndicator(
-                color: palette.primary,
-                strokeWidth: 2.5,
-              ),
-            )
+          ? const StudySkeletonFeed()
           : SingleChildScrollView(
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: EdgeInsets.fromLTRB(
@@ -230,10 +226,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                         const SizedBox(height: AppSpacing.elementGap),
                         FlatCard(
                           key: const Key('hs_year_breakdown_card'),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 10,
-                          ),
+                          padding: const EdgeInsets.all(AppSpacing.cardPadding),
                           child: Row(
                             children: <Widget>[
                               for (var y = 1; y <= 3; y++) ...<Widget>[

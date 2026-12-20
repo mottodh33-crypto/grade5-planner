@@ -356,9 +356,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           '선택한 목표 시험 시간표와 일일 목표 시간이 자동으로 적용됩니다.',
           style: AppTextStyles.caption(context).copyWith(fontSize: 12.5),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: AppSpacing.cardPadding),
         FlatCard(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(AppSpacing.cardPadding),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
@@ -409,9 +409,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.sectionGap),
         FlatCard(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(AppSpacing.cardPadding),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
@@ -449,9 +449,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ),
         ),
         if (!widget.existingHasSubjects) ...<Widget>[
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.sectionGap),
           FlatCard(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            padding: const EdgeInsets.all(AppSpacing.cardPadding),
             child: Material(
               type: MaterialType.transparency,
               child: SwitchListTile(

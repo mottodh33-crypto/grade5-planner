@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_colors.dart';
@@ -54,7 +53,9 @@ abstract final class AppTheme {
       extensions: <ThemeExtension<dynamic>>[palette],
       scaffoldBackgroundColor: palette.background,
       dividerColor: palette.border,
-      splashFactory: kIsWeb ? NoSplash.splashFactory : InkRipple.splashFactory,
+      splashFactory: InkRipple.splashFactory,
+      highlightColor: palette.primary.withValues(alpha: 0.08),
+      splashColor: palette.primary.withValues(alpha: 0.14),
       appBarTheme: AppBarTheme(
         backgroundColor: palette.background,
         foregroundColor: palette.textPrimary,
@@ -62,6 +63,7 @@ abstract final class AppTheme {
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         centerTitle: false,
+        titleSpacing: AppSpacing.screenHorizontal,
         titleTextStyle: AppTextStyles.titleWith(palette.textPrimary),
       ),
       cardTheme: CardThemeData(
@@ -122,8 +124,11 @@ abstract final class AppTheme {
           foregroundColor: palette.onPrimary,
           elevation: 0,
           shadowColor: Colors.transparent,
-          minimumSize: const Size(0, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          minimumSize: const Size(0, AppSpacing.buttonMinHeight),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.cardPadding,
+            vertical: AppSpacing.innerGap,
+          ),
           shape: baseShape,
           textStyle: AppTextStyles.bodySemiBoldWith(palette.onPrimary),
         ),
@@ -134,8 +139,11 @@ abstract final class AppTheme {
           foregroundColor: palette.onPrimary,
           elevation: 0,
           shadowColor: Colors.transparent,
-          minimumSize: const Size(0, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          minimumSize: const Size(0, AppSpacing.buttonMinHeight),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.cardPadding,
+            vertical: AppSpacing.innerGap,
+          ),
           shape: baseShape,
           textStyle: AppTextStyles.bodySemiBoldWith(palette.onPrimary),
         ),
@@ -147,8 +155,11 @@ abstract final class AppTheme {
           elevation: 0,
           shadowColor: Colors.transparent,
           side: BorderSide(color: palette.border, width: 1),
-          minimumSize: const Size(0, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          minimumSize: const Size(0, AppSpacing.buttonMinHeight),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.cardPadding,
+            vertical: AppSpacing.innerGap,
+          ),
           shape: baseShape,
           textStyle: AppTextStyles.bodySemiBoldWith(palette.textPrimary),
         ),
@@ -156,9 +167,23 @@ abstract final class AppTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: palette.primary,
-          minimumSize: const Size(0, 44),
+          minimumSize: const Size(0, AppSpacing.buttonMinHeight),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.cardPadding,
+            vertical: AppSpacing.innerGap,
+          ),
           shape: baseShape,
           textStyle: AppTextStyles.bodySemiBoldWith(palette.primary),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        elevation: 0,
+        backgroundColor: palette.textPrimary,
+        contentTextStyle: AppTextStyles.bodyWith(palette.surface),
+        actionTextColor: palette.primary,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.control),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(

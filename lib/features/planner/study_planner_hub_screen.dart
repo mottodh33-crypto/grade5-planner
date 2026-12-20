@@ -10,6 +10,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/segmented_pill_bar.dart';
+import '../../widgets/study_skeleton.dart';
 import '../../widgets/theme_mode_button.dart';
 import 'widgets/daily_quote_sheet.dart';
 import 'widgets/daily_study_sheet_card.dart';
@@ -342,12 +343,7 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
       body: SafeArea(
         bottom: false,
         child: widget.isLoading
-            ? Center(
-                child: CircularProgressIndicator(
-                  color: palette.primary,
-                  strokeWidth: 2.5,
-                ),
-              )
+            ? const StudySkeletonFeed()
             : Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 540),
@@ -675,7 +671,7 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                       : subjects,
                                   onEditQuote: () => _editQuote(context),
                                 ),
-                                const SizedBox(height: AppSpacing.elementGap),
+                                const SizedBox(height: AppSpacing.sectionGap),
                                 RepaintBoundary(
                                   child: WeeklyStripNavigator(
                                     selectedDate: widget.selectedDate,

@@ -169,7 +169,7 @@ class _WeeklyStripNavigatorState extends State<WeeklyStripNavigator> {
 
     return FlatCard(
       key: const Key('weekly_strip_navigator'),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      padding: const EdgeInsets.all(AppSpacing.cardPadding),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[

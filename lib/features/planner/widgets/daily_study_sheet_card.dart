@@ -280,11 +280,8 @@ class _DailyStudySheetCardState extends State<DailyStudySheetCard> {
 
     return FlatCard(
       key: const Key('daily_study_sheet_card'),
-      padding: EdgeInsets.fromLTRB(
-        compact ? 8 : 10,
-        compact ? 8 : 9,
-        compact ? 8 : 10,
-        compact ? 8 : 10,
+      padding: EdgeInsets.all(
+        compact ? AppSpacing.innerGap : AppSpacing.cardPadding,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

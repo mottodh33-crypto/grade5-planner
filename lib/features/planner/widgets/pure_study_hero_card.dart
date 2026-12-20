@@ -8,6 +8,7 @@ import '../../../theme/app_text_styles.dart';
 import '../../../theme/app_tokens.dart';
 import '../../../utils/focus_time_formatter.dart';
 import '../../../widgets/flat_card.dart';
+import '../../../widgets/pressable_scale.dart';
 import '../../../widgets/progress_bar.dart';
 
 /// 열품타(YPT) 스타일의 대형 순공시간 · 목표 달성률 · 최근 7일 · 연속 일수 히어로 카드.
@@ -86,7 +87,7 @@ class PureStudyHeroCard extends StatelessWidget {
 
     return FlatCard(
       key: const Key('pure_study_hero_card'),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      padding: const EdgeInsets.all(AppSpacing.cardPadding),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
@@ -400,70 +401,79 @@ class PureStudyHeroCard extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.cardPadding),
           if (onOpenShareCard != null)
             Row(
               children: <Widget>[
                 Expanded(
-                  child: FilledButton.icon(
-                    key: const Key('hero_quick_focus_button'),
-                    onPressed: () {
-                      HapticFeedback.lightImpact();
-                      onQuickStartFocus();
-                    },
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 40),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
+                  child: PressableScale(
+                    pressedScale: 0.96,
+                    child: FilledButton.icon(
+                      key: const Key('hero_quick_focus_button'),
+                      onPressed: () {
+                        HapticFeedback.lightImpact();
+                        onQuickStartFocus();
+                      },
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, AppSpacing.buttonMinHeight),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.cardPadding,
+                          vertical: AppSpacing.innerGap,
+                        ),
                       ),
-                    ),
-                    icon: const Icon(Icons.play_arrow_rounded, size: 19),
-                    label: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(quickCtaLabel),
+                      icon: const Icon(Icons.play_arrow_rounded, size: 19),
+                      label: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(quickCtaLabel),
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  key: const Key('hero_share_card_button'),
-                  onPressed: () {
-                    HapticFeedback.lightImpact();
-                    onOpenShareCard!();
-                  },
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 40),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 8,
+                const SizedBox(width: AppSpacing.buttonGap),
+                PressableScale(
+                  pressedScale: 0.96,
+                  child: OutlinedButton.icon(
+                    key: const Key('hero_share_card_button'),
+                    onPressed: () {
+                      HapticFeedback.lightImpact();
+                      onOpenShareCard!();
+                    },
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, AppSpacing.buttonMinHeight),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.cardPadding,
+                        vertical: AppSpacing.innerGap,
+                      ),
                     ),
+                    icon: const Icon(Icons.ios_share_rounded, size: 15),
+                    label: const Text('인증 공유'),
                   ),
-                  icon: const Icon(Icons.ios_share_rounded, size: 15),
-                  label: const Text('인증 공유'),
                 ),
               ],
             )
           else
             SizedBox(
               width: double.infinity,
-              child: FilledButton.icon(
-                key: const Key('hero_quick_focus_button'),
-                onPressed: () {
-                  HapticFeedback.lightImpact();
-                  onQuickStartFocus();
-                },
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(40),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
+              child: PressableScale(
+                pressedScale: 0.96,
+                child: FilledButton.icon(
+                  key: const Key('hero_quick_focus_button'),
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    onQuickStartFocus();
+                  },
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(AppSpacing.buttonMinHeight),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.cardPadding,
+                      vertical: AppSpacing.innerGap,
+                    ),
                   ),
-                ),
-                icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                label: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(quickCtaLabel),
+                  icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(quickCtaLabel),
+                  ),
                 ),
               ),
             ),

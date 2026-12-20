@@ -13,6 +13,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
 import '../../theme/app_tokens.dart';
 import '../../utils/focus_time_formatter.dart';
+import '../../widgets/study_skeleton.dart';
 import '../../widgets/theme_mode_button.dart';
 import '../focus/focus_timer_screen.dart';
 import 'widgets/delete_confirm_dialog.dart';
@@ -338,19 +339,14 @@ class _PlannerScreenState extends State<PlannerScreen> {
       body: SafeArea(
         bottom: false,
         child: widget.isLoading
-            ? Center(
-                child: CircularProgressIndicator(
-                  color: palette.primary,
-                  strokeWidth: 2.5,
-                ),
-              )
+            ? const StudySkeletonFeed()
             : SingleChildScrollView(
                 keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
                 padding: const EdgeInsets.fromLTRB(
                   AppSpacing.screenHorizontal,
-                  AppSpacing.elementGap,
+                  AppSpacing.innerGap,
                   AppSpacing.screenHorizontal,
-                  24,
+                  AppSpacing.sectionGap,
                 ),
                 child: Center(
                   child: ConstrainedBox(
@@ -379,14 +375,14 @@ class _PlannerScreenState extends State<PlannerScreen> {
                         onOpenSettings: widget.onOpenSettings,
                         onToggleTheme: widget.onToggleThemeMode,
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: AppSpacing.innerGap),
                       _IdentityStatusBar(
                         profile: widget.userProfile,
                         hasUnbackedData: widget.hasStudyData &&
                             widget.userProfile.lastBackupAt == null,
                         onOpenSettings: widget.onOpenSettings,
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: AppSpacing.cardPadding),
                       RepaintBoundary(
                         child: PureStudyHeroCard(
                           selectedDateFocusSeconds:
@@ -449,7 +445,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: AppSpacing.elementGap),
+                      const SizedBox(height: AppSpacing.innerGap),
                       TimerSubjectList(
                         subjects: subjects,
                         onAddSubject: () => _addSubject(context),

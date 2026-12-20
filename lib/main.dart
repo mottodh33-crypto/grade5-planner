@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/physics.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'data/planner_storage.dart';
@@ -129,8 +127,8 @@ class _Grade5PlannerAppState extends State<Grade5PlannerApp> {
   }
 }
 
-/// 모바일 웹(iOS Safari/Chrome) 및 저사양 환경에서 풀스크린 WebGL 스트래치 셰이더를 끄고
-/// 부드러운 스크롤 물리를 적용하는 공용 ScrollBehavior.
+/// 모바일 웹(iOS Safari/Chrome) 및 저사양 환경에서 풀스크린 WebGL 스트래치 셰이더만 끄고
+/// Flutter 기본 자연스러운 스크롤 가속감(관성)을 유지하는 공용 ScrollBehavior.
 class _SmoothAppScrollBehavior extends MaterialScrollBehavior {
   const _SmoothAppScrollBehavior();
 
@@ -141,61 +139,5 @@ class _SmoothAppScrollBehavior extends MaterialScrollBehavior {
     ScrollableDetails details,
   ) {
     return child;
-  }
-
-  @override
-  ScrollPhysics getScrollPhysics(BuildContext context) {
-    if (kIsWeb) {
-      return const _CalmMobileWebScrollPhysics(
-        parent: AlwaysScrollableScrollPhysics(),
-      );
-    }
-    return super.getScrollPhysics(context);
-  }
-}
-
-/// 모바일 웹 터치 스크롤 시 연속 스와이프 가속 중첩(`carriedMomentum`)과 급가속 감쇠를 억제해
-/// 손가락 움직임대로 차분하게 멈추는 스크롤 물리.
-class _CalmMobileWebScrollPhysics extends ClampingScrollPhysics {
-  const _CalmMobileWebScrollPhysics({super.parent});
-
-  @override
-  _CalmMobileWebScrollPhysics applyTo(ScrollPhysics? ancestor) {
-    return _CalmMobileWebScrollPhysics(parent: buildParent(ancestor));
-  }
-
-  @override
-  double get maxFlingVelocity => 2200.0;
-
-  @override
-  double carriedMomentum(double existingVelocity) => 0.0;
-
-  @override
-  Simulation? createBallisticSimulation(
-    ScrollMetrics position,
-    double velocity,
-  ) {
-    if (position.outOfRange) {
-      return super.createBallisticSimulation(position, velocity);
-    }
-    final tolerance = toleranceFor(position);
-    if (velocity.abs() < tolerance.velocity) {
-      return null;
-    }
-    if (velocity > 0.0 && position.pixels >= position.maxScrollExtent) {
-      return null;
-    }
-    if (velocity < 0.0 && position.pixels <= position.minScrollExtent) {
-      return null;
-    }
-    final dampedVelocity =
-        velocity.clamp(-maxFlingVelocity, maxFlingVelocity) * 0.72;
-    return FrictionSimulation(
-      0.08,
-      position.pixels,
-      dampedVelocity,
-      tolerance: tolerance,
-      constantDeceleration: 120.0,
-    );
   }
 }

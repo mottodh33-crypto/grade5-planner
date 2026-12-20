@@ -151,12 +151,7 @@ class _SubjectFormSheetState extends State<_SubjectFormSheet> {
               children: <Widget>[
                 Flexible(
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.cardPadding,
-                      AppSpacing.cardPadding,
-                      AppSpacing.cardPadding,
-                      12,
-                    ),
+                    padding: const EdgeInsets.all(AppSpacing.cardPadding),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -185,7 +180,7 @@ class _SubjectFormSheetState extends State<_SubjectFormSheet> {
                             return null;
                           },
                         ),
-                        const SizedBox(height: AppSpacing.sectionGap),
+                        const SizedBox(height: AppSpacing.cardPadding),
                         Row(
                           children: <Widget>[
                             Expanded(
@@ -347,7 +342,7 @@ class _SubjectFormSheetState extends State<_SubjectFormSheet> {
                             );
                           }),
                         ),
-                        const SizedBox(height: AppSpacing.sectionGap),
+                        const SizedBox(height: AppSpacing.cardPadding),
                         if (widget.plannerQuickMode) ...<Widget>[
                           InkWell(
                             key: const Key('subject_toggle_grade_fields'),
@@ -398,7 +393,7 @@ class _SubjectFormSheetState extends State<_SubjectFormSheet> {
                             ),
                           ),
                           if (_showGradeFields)
-                            const SizedBox(height: AppSpacing.sectionGap),
+                            const SizedBox(height: AppSpacing.cardPadding),
                         ],
                         if (_showGradeFields) ...<Widget>[
                           Text(
@@ -449,7 +444,7 @@ class _SubjectFormSheetState extends State<_SubjectFormSheet> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: AppSpacing.sectionGap),
+                        const SizedBox(height: AppSpacing.cardPadding),
                         Text(
                           '목표 등급 (1~5등급)',
                           style: AppTextStyles.bodySemiBold(context),
@@ -512,7 +507,7 @@ class _SubjectFormSheetState extends State<_SubjectFormSheet> {
                             );
                           }),
                         ),
-                        const SizedBox(height: AppSpacing.sectionGap),
+                        const SizedBox(height: AppSpacing.cardPadding),
                         Text(
                           '시험 범위 메모',
                           style: AppTextStyles.bodySemiBold(context),
@@ -535,12 +530,7 @@ class _SubjectFormSheetState extends State<_SubjectFormSheet> {
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.cardPadding,
-                    10,
-                    AppSpacing.cardPadding,
-                    AppSpacing.cardPadding,
-                  ),
+                  padding: const EdgeInsets.all(AppSpacing.cardPadding),
                   decoration: BoxDecoration(
                     color: palette.surface,
                     border: Border(

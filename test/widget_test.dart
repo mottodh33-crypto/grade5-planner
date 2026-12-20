@@ -23,8 +23,10 @@ import 'package:grade5_planner/services/screen_wake_service.dart';
 import 'package:grade5_planner/services/study_card_sharer.dart';
 import 'package:grade5_planner/services/timetable_image_picker.dart';
 import 'package:grade5_planner/theme/app_colors.dart';
+import 'package:grade5_planner/theme/app_tokens.dart';
 import 'package:grade5_planner/utils/focus_time_formatter.dart';
 import 'package:grade5_planner/utils/yearly_rgb_palette.dart';
+import 'package:grade5_planner/widgets/animated_bottom_nav_bar.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -215,9 +217,9 @@ void main() {
     await tester.pumpWidget(const Grade5PlannerApp());
     await tester.pumpAndSettle();
 
-    expect(find.byType(BottomNavigationBar), findsOneWidget);
-    final navBar = tester.widget<BottomNavigationBar>(
-      find.byType(BottomNavigationBar),
+    expect(find.byType(AnimatedBottomNavBar), findsOneWidget);
+    final navBar = tester.widget<AnimatedBottomNavBar>(
+      find.byType(AnimatedBottomNavBar),
     );
     expect(navBar.items.length, 4);
     expect(navBar.items[0].label, '순공');
@@ -720,7 +722,7 @@ void main() {
     await tester.tap(find.byKey(Key('start_focus_$subId')));
     await tester.pumpAndSettle();
 
-    expect(find.byType(BottomNavigationBar), findsNothing);
+    expect(find.byType(AnimatedBottomNavBar), findsNothing);
     expect(find.byKey(const Key('ad_banner_placeholder')), findsNothing);
     expect(
       find.text('집중을 위해 폰 상단 바에서 방해금지 모드를 켜보세요'),
@@ -781,7 +783,7 @@ void main() {
     await tester.tap(find.byKey(const Key('focus_complete_confirm_button')));
     await tester.pumpAndSettle();
 
-    expect(find.byType(BottomNavigationBar), findsOneWidget);
+    expect(find.byType(AnimatedBottomNavBar), findsOneWidget);
     expect(
       tester.widget<Text>(find.byKey(const Key('today_focus_time'))).data,
       '00:01:25',
@@ -5291,6 +5293,176 @@ void main() {
       await tester.pumpAndSettle();
     }
   });
+
+  test('8·16·24 여백 시스템 토큰과 버튼 최소 높이(48)를 검증한다', () {
+    expect(AppSpacing.innerGap, 8.0);
+    expect(AppSpacing.buttonGap, 8.0);
+    expect(AppSpacing.elementGap, 8.0);
+    expect(AppSpacing.screenHorizontal, 16.0);
+    expect(AppSpacing.cardPadding, 16.0);
+    expect(AppSpacing.sectionGap, 24.0);
+    expect(AppSpacing.buttonMinHeight, 48.0);
+  });
+
+  testWidgets(
+      'AnimatedBottomNavBar(라벨 리빌·아이콘 모프), 48px+ 히어로 버튼, 8px 버튼 간격, 슬라이딩 세그먼트 및 도움말 툴팁을 360px 4테마에서 검증한다',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      const Grade5PlannerApp(enableMobileAds: false),
+    );
+    await tester.pumpAndSettle();
+
+    // 1) 초기 선택 탭('순공') 라벨만 하단 바에 노출(Label Reveal)
+    final navFinder = find.byType(AnimatedBottomNavBar);
+    expect(
+      find.descendant(of: navFinder, matching: find.text('순공')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: navFinder, matching: find.text('시험')),
+      findsNothing,
+    );
+
+    // 2) 히어로 주요 CTA 버튼 높이 >= 48px & 두 버튼 사이 간격 8px
+    final startRect =
+        tester.getRect(find.byKey(const Key('hero_quick_focus_button')));
+    final shareRect =
+        tester.getRect(find.byKey(const Key('hero_share_card_button')));
+    expect(startRect.height, greaterThanOrEqualTo(48.0));
+    expect(shareRect.height, greaterThanOrEqualTo(48.0));
+    expect(shareRect.left - startRect.right, closeTo(8.0, 0.5));
+
+    // 3) 하단 탭 전환 시 라벨 리빌 이동 및 4테마 무오버플로우
+    for (final tab in const <(Key, String)>[
+      (Key('nav_tab_exam'), '시험'),
+      (Key('nav_tab_planner'), '플래너'),
+      (Key('nav_tab_timetable'), '시간표'),
+    ]) {
+      await tester.tap(find.byKey(tab.$1));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: navFinder, matching: find.text(tab.$2)),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    }
+
+    // 4) 플래너 Focus 서브탭 도움말 툴팁 & 4개 테마 순회 무오버플로우
+    await _goPlannerSubTab(tester, const Key('planner_tab_focus'));
+    expect(find.byKey(const Key('focus_help_tooltip_button')), findsOneWidget);
+    for (var i = 0; i < 4; i++) {
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const Key('planner_toggle_theme_button')));
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets(
+      '월별/7일 막대 차트 인터랙티브 툴팁(전월·전일 대비)과 공부 기록 삭제 실행 취소 스낵바를 360px에서 검증한다',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final fixedNow = DateTime(2026, 12, 20, 12, 0);
+    final prefs = await SharedPreferences.getInstance();
+    final storage = PlannerStorage(preferences: prefs);
+
+    // 11월 1일, 12월 19일(1시간), 12월 20일(2시간) 시드
+    await storage.saveJourneyStartDate(DateTime(2026, 1, 1));
+    await storage.saveDailyFocusSeconds(const <String, int>{
+      '2026-11-10': 1800,
+      '2026-12-19': 3600,
+      '2026-12-20': 7200,
+    });
+    await storage.saveStudyLogs(<StudyLogEntry>[
+      StudyLogEntry(
+        id: 'undo_log_1',
+        sessionId: 'default_session',
+        sessionTitle: '테스트 시험',
+        subjectId: 'sub_1',
+        subjectName: '수학',
+        actionLabel: '집중',
+        studyMinutes: 60,
+        memo: '복원 테스트 메모',
+        recordedAt: fixedNow,
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      Grade5PlannerApp(
+        enableMobileAds: false,
+        clock: () => fixedNow,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await _goPlannerSubTab(tester, const Key('planner_tab_stats'));
+
+    // 1) 월별 막대 차트 툴팁 (전월 대비)
+    final bar12 = find.byKey(const Key('monthly_bar_12'));
+    await tester.ensureVisible(bar12);
+    await tester.pumpAndSettle();
+    await tester.tap(bar12);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('monthly_bar_tooltip')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('monthly_bar_tooltip')),
+        matching: find.textContaining('전월 대비'),
+      ),
+      findsOneWidget,
+    );
+
+    // 2) 최근 7일 막대 차트 툴팁 (전일 대비)
+    final barToday = find.byKey(const Key('stats_7day_bar_6'));
+    await tester.ensureVisible(barToday);
+    await tester.pumpAndSettle();
+    await tester.tap(barToday);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('stats_7day_tooltip')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('stats_7day_tooltip')),
+        matching: find.textContaining('전일 대비'),
+      ),
+      findsOneWidget,
+    );
+
+    // 3) 공부 기록 삭제(전체 기록 시트) -> 닫기 -> 플로팅 스낵바 '실행 취소' -> 복원 확인
+    final viewAllBtn = find.byKey(const Key('view_all_logs_button'));
+    await tester.ensureVisible(viewAllBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(viewAllBtn);
+    await tester.pumpAndSettle();
+
+    final deleteBtn = find.byTooltip('기록 삭제').first;
+    await tester.ensureVisible(deleteBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(deleteBtn);
+    await tester.pumpAndSettle();
+
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    expect(find.text('공부 기록을 삭제했어요'), findsOneWidget);
+    expect(find.text('실행 취소'), findsOneWidget);
+    await tester.tap(find.text('실행 취소'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('복원 테스트 메모'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _FakeFocusLockService implements FocusLockService {
@@ -5387,7 +5559,26 @@ class _FakeDndService implements DndService {
 }
 
 Future<void> _goBottomTab(WidgetTester tester, String label) async {
-  await tester.tap(find.text(label).last);
+  final Key tabKey;
+  switch (label) {
+    case '순공':
+      tabKey = const Key('nav_tab_focus');
+      break;
+    case '시험':
+      tabKey = const Key('nav_tab_exam');
+      break;
+    case '플래너':
+      tabKey = const Key('nav_tab_planner');
+      break;
+    case '시간표':
+      tabKey = const Key('nav_tab_timetable');
+      break;
+    default:
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+      return;
+  }
+  await tester.tap(find.byKey(tabKey));
   await tester.pumpAndSettle();
 }
 

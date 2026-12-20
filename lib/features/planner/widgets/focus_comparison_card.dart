@@ -11,6 +11,7 @@ import '../../../theme/app_text_styles.dart';
 import '../../../theme/app_tokens.dart';
 import '../../../utils/focus_time_formatter.dart';
 import '../../../widgets/flat_card.dart';
+import '../../../widgets/pressable_scale.dart';
 
 enum FocusCompareSlotKind {
   matched,
@@ -220,23 +221,48 @@ class _FocusComparisonCardState extends State<FocusComparisonCard> {
 
     return FlatCard(
       key: const Key('focus_comparison_card'),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      padding: const EdgeInsets.all(AppSpacing.cardPadding),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Row(
             children: <Widget>[
               Expanded(
-                child: Text(
-                  '목표 vs 실제 순공',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.title(context).copyWith(fontSize: 15.5),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Flexible(
+                      child: Text(
+                        '목표 vs 실제 순공',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.title(context)
+                            .copyWith(fontSize: 15.5),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Tooltip(
+                      key: const Key('focus_help_tooltip_button'),
+                      triggerMode: TooltipTriggerMode.tap,
+                      message:
+                          '목표(파랑)는 Daily에서 칠한 계획이고, 실제 순공(사선)은 순공·시험 타이머 기록만 자동 반영됩니다.',
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: Icon(
+                          Icons.help_outline_rounded,
+                          size: 16,
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(width: 6),
               if (widget.onToggleIncludeExamInFocus != null) ...<Widget>[
-                Material(
+                PressableScale(
+                  pressedScale: 0.95,
+                  child: Material(
                   color: widget.includeExamInFocus
                       ? palette.primaryTint
                       : palette.background,
@@ -292,6 +318,7 @@ class _FocusComparisonCardState extends State<FocusComparisonCard> {
                       ),
                     ),
                   ),
+                ),
                 ),
                 const SizedBox(width: 6),
               ],

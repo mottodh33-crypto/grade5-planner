@@ -27,10 +27,10 @@ import '../services/screen_wake_service.dart';
 import '../services/study_card_sharer.dart';
 import '../services/timetable_image_picker.dart';
 import '../theme/app_colors.dart';
-import '../theme/app_text_styles.dart';
 import '../theme/app_tokens.dart';
 import '../utils/focus_time_formatter.dart';
 import 'ad_banner_slot.dart';
+import 'animated_bottom_nav_bar.dart';
 
 /// 하단 2개 탭과 50px 배너 광고 슬롯을 포함하고
 /// 다중 시험 세션, 순공시간, 날짜별 공부 기록 상태를 공유하는 앱 셸.
@@ -442,10 +442,34 @@ class _AppShellState extends State<AppShell> {
   }
 
   Future<void> _deleteStudyLog(String logId) async {
+    final removedIndex = _studyLogs.indexWhere((item) => item.id == logId);
+    if (removedIndex < 0) return;
+    final removedEntry = _studyLogs[removedIndex];
     final updatedLogs =
         _studyLogs.where((item) => item.id != logId).toList(growable: false);
     setState(() => _studyLogs = updatedLogs);
     await widget.storage.saveStudyLogs(updatedLogs);
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: const Text('공부 기록을 삭제했어요'),
+        action: SnackBarAction(
+          label: '실행 취소',
+          onPressed: () async {
+            if (!mounted) return;
+            final restored = List<StudyLogEntry>.from(_studyLogs);
+            if (!restored.any((item) => item.id == removedEntry.id)) {
+              final insertAt = removedIndex.clamp(0, restored.length);
+              restored.insert(insertAt, removedEntry);
+            }
+            setState(() => _studyLogs = restored);
+            await widget.storage.saveStudyLogs(restored);
+          },
+        ),
+      ),
+    );
   }
 
   void _shiftSelectedDate(int deltaDays) {
@@ -515,10 +539,36 @@ class _AppShellState extends State<AppShell> {
 
   Future<void> _deleteDailyTask(String taskId) async {
     final currentPage = _selectedDailyPage;
+    final removedIndex =
+        currentPage.tasks.indexWhere((item) => item.id == taskId);
+    if (removedIndex < 0) return;
+    final removedTask = currentPage.tasks[removedIndex];
     final nextTasks = currentPage.tasks
         .where((item) => item.id != taskId)
         .toList(growable: false);
     await _saveDailyPage(currentPage.copyWith(tasks: nextTasks));
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: const Text('할 일을 삭제했어요'),
+        action: SnackBarAction(
+          label: '실행 취소',
+          onPressed: () async {
+            if (!mounted) return;
+            final targetPage =
+                _dailyPages[currentPage.dateKey] ?? currentPage;
+            final restored = List<DailyTaskItem>.from(targetPage.tasks);
+            if (!restored.any((item) => item.id == removedTask.id)) {
+              final insertAt = removedIndex.clamp(0, restored.length);
+              restored.insert(insertAt, removedTask);
+            }
+            await _saveDailyPage(targetPage.copyWith(tasks: restored));
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _updateDailyTimeSlots(Map<int, String> nextSlotSubjects) async {
@@ -974,56 +1024,35 @@ class _AppShellState extends State<AppShell> {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             AdBannerSlot(enableMobileAds: widget.enableMobileAds),
-            Container(
-              decoration: BoxDecoration(
-                color: palette.surface,
-                border: Border(
-                  top: BorderSide(color: palette.border, width: 1),
+            AnimatedBottomNavBar(
+              currentIndex: _currentIndex,
+              onTap: _onTabSelected,
+              items: const <AnimatedNavBarItem>[
+                AnimatedNavBarItem(
+                  key: Key('nav_tab_focus'),
+                  icon: Icons.timer_outlined,
+                  activeIcon: Icons.timer_rounded,
+                  label: '순공',
                 ),
-              ),
-              child: SafeArea(
-                top: false,
-                child: BottomNavigationBar(
-                  currentIndex: _currentIndex,
-                  onTap: _onTabSelected,
-                  type: BottomNavigationBarType.fixed,
-                  backgroundColor: palette.surface,
-                  elevation: 0,
-                  selectedItemColor: palette.primary,
-                  unselectedItemColor: palette.textSecondary,
-                  selectedLabelStyle: AppTextStyles.caption(context).copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: palette.primary,
-                  ),
-                  unselectedLabelStyle: AppTextStyles.caption(context),
-                  items: const <BottomNavigationBarItem>[
-                    BottomNavigationBarItem(
-                      key: Key('nav_tab_focus'),
-                      icon: Icon(Icons.timer_outlined),
-                      activeIcon: Icon(Icons.timer),
-                      label: '순공',
-                    ),
-                    BottomNavigationBarItem(
-                      key: Key('nav_tab_exam'),
-                      icon: Icon(Icons.schedule_outlined),
-                      activeIcon: Icon(Icons.schedule),
-                      label: '시험',
-                    ),
-                    BottomNavigationBarItem(
-                      key: Key('nav_tab_planner'),
-                      icon: Icon(Icons.edit_calendar_outlined),
-                      activeIcon: Icon(Icons.edit_calendar),
-                      label: '플래너',
-                    ),
-                    BottomNavigationBarItem(
-                      key: Key('nav_tab_timetable'),
-                      icon: Icon(Icons.calendar_view_week_outlined),
-                      activeIcon: Icon(Icons.calendar_view_week),
-                      label: '시간표',
-                    ),
-                  ],
+                AnimatedNavBarItem(
+                  key: Key('nav_tab_exam'),
+                  icon: Icons.assignment_outlined,
+                  activeIcon: Icons.assignment_rounded,
+                  label: '시험',
                 ),
-              ),
+                AnimatedNavBarItem(
+                  key: Key('nav_tab_planner'),
+                  icon: Icons.edit_calendar_outlined,
+                  activeIcon: Icons.edit_calendar_rounded,
+                  label: '플래너',
+                ),
+                AnimatedNavBarItem(
+                  key: Key('nav_tab_timetable'),
+                  icon: Icons.grid_view_outlined,
+                  activeIcon: Icons.grid_view_rounded,
+                  label: '시간표',
+                ),
+              ],
             ),
           ],
         ),

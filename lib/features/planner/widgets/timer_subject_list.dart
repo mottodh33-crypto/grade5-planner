@@ -7,6 +7,7 @@ import '../../../theme/app_text_styles.dart';
 import '../../../theme/app_tokens.dart';
 import '../../../utils/focus_time_formatter.dart';
 import '../../../widgets/flat_card.dart';
+import '../../../widgets/pressable_scale.dart';
 
 /// 열품타(YPT) 타이머 서브탭의 과목별 원형 시작 버튼 · 누적 시간 리스트.
 class TimerSubjectList extends StatelessWidget {
@@ -47,7 +48,7 @@ class TimerSubjectList extends StatelessWidget {
       children: <Widget>[
         if (subjects.isEmpty)
           FlatCard(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(AppSpacing.cardPadding),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
@@ -86,41 +87,47 @@ class TimerSubjectList extends StatelessWidget {
                   style: AppTextStyles.caption(context),
                 ),
                 if (onQuickAddSubject != null) ...<Widget>[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: AppSpacing.innerGap),
                   Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
+                    spacing: AppSpacing.innerGap,
+                    runSpacing: AppSpacing.innerGap,
                     children: <Widget>[
                       for (final name in _quickSubjectNames)
-                        Material(
-                          color: palette.surfaceElevated,
-                          borderRadius: BorderRadius.circular(AppRadius.pill),
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            key: Key('quick_add_subject_$name'),
-                            onTap: () {
-                              HapticFeedback.lightImpact();
-                              onQuickAddSubject!(name);
-                            },
+                        PressableScale(
+                          pressedScale: 0.94,
+                          child: Material(
+                            color: palette.surfaceElevated,
                             borderRadius: BorderRadius.circular(AppRadius.pill),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 11,
-                                vertical: 7,
-                              ),
-                              decoration: BoxDecoration(
-                                borderRadius:
-                                    BorderRadius.circular(AppRadius.pill),
-                                border: Border.all(
-                                  color: palette.border.withValues(alpha: 0.7),
-                                  width: 1,
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              key: Key('quick_add_subject_$name'),
+                              onTap: () {
+                                HapticFeedback.lightImpact();
+                                onQuickAddSubject!(name);
+                              },
+                              borderRadius:
+                                  BorderRadius.circular(AppRadius.pill),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: AppSpacing.innerGap,
                                 ),
-                              ),
-                              child: Text(
-                                '+ $name',
-                                style: AppTextStyles.caption(context).copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  color: palette.textBody,
+                                decoration: BoxDecoration(
+                                  borderRadius:
+                                      BorderRadius.circular(AppRadius.pill),
+                                  border: Border.all(
+                                    color:
+                                        palette.border.withValues(alpha: 0.7),
+                                    width: 1,
+                                  ),
+                                ),
+                                child: Text(
+                                  '+ $name',
+                                  style:
+                                      AppTextStyles.caption(context).copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: palette.textBody,
+                                  ),
                                 ),
                               ),
                             ),
@@ -129,13 +136,16 @@ class TimerSubjectList extends StatelessWidget {
                     ],
                   ),
                 ],
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.cardPadding),
                 SizedBox(
                   width: double.infinity,
-                  child: FilledButton(
-                    key: const Key('empty_add_subject_button'),
-                    onPressed: onAddSubject,
-                    child: const Text('+ 첫 과목 추가하기'),
+                  child: PressableScale(
+                    pressedScale: 0.96,
+                    child: FilledButton(
+                      key: const Key('empty_add_subject_button'),
+                      onPressed: onAddSubject,
+                      child: const Text('+ 첫 과목 추가하기'),
+                    ),
                   ),
                 ),
               ],
@@ -164,40 +174,34 @@ class TimerSubjectList extends StatelessWidget {
               ],
             ),
           ),
-        const SizedBox(height: AppSpacing.elementGap),
-        Material(
-          color: palette.surfaceElevated,
-          borderRadius: BorderRadius.circular(AppRadius.pill),
-          child: InkWell(
+        const SizedBox(height: AppSpacing.innerGap),
+        PressableScale(
+          pressedScale: 0.96,
+          child: OutlinedButton.icon(
             key: const Key('add_subject_button'),
-            onTap: () {
+            onPressed: () {
               HapticFeedback.lightImpact();
               onAddSubject();
             },
-            borderRadius: BorderRadius.circular(AppRadius.pill),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-                border: Border.all(color: palette.border, width: 1),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, AppSpacing.buttonMinHeight),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.cardPadding,
+                vertical: AppSpacing.innerGap,
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Icon(
-                    Icons.edit_outlined,
-                    size: 15,
-                    color: palette.textSecondary,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '과목 추가',
-                    style: AppTextStyles.caption(context).copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: palette.textBody,
-                    ),
-                  ),
-                ],
+              shape: const StadiumBorder(),
+            ),
+            icon: Icon(
+              Icons.edit_outlined,
+              size: 16,
+              color: palette.textSecondary,
+            ),
+            label: Text(
+              '과목 추가',
+              style: AppTextStyles.caption(context).copyWith(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: palette.textBody,
               ),
             ),
           ),
@@ -236,7 +240,7 @@ class _TimerSubjectRow extends StatelessWidget {
 
     return Padding(
       key: Key('timer_subject_row_${subject.id}'),
-      padding: const EdgeInsets.fromLTRB(16, 14, 6, 14),
+      padding: const EdgeInsets.all(AppSpacing.cardPadding),
       child: Row(
         children: <Widget>[
           Material(
@@ -260,7 +264,7 @@ class _TimerSubjectRow extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: AppSpacing.innerGap),
           Expanded(
             child: InkWell(
               onTap: onEdit,
@@ -321,13 +325,17 @@ class _TimerSubjectRow extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 6),
-                          Text(
-                            '$sharePercent%',
-                            style: AppTextStyles.tabular(
-                              AppTextStyles.caption(context).copyWith(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: palette.textSecondary,
+                          Flexible(
+                            flex: 0,
+                            child: Text(
+                              '$sharePercent%',
+                              maxLines: 1,
+                              style: AppTextStyles.tabular(
+                                AppTextStyles.caption(context).copyWith(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.textSecondary,
+                                ),
                               ),
                             ),
                           ),
@@ -356,6 +364,8 @@ class _TimerSubjectRow extends StatelessWidget {
           PopupMenuButton<String>(
             key: Key('subject_menu_${subject.id}'),
             tooltip: '과목 메뉴',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
             icon: Icon(
               Icons.more_vert,
               size: 18,
