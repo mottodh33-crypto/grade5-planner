@@ -872,10 +872,6 @@ class _MonthlyAttendanceBarChart extends StatelessWidget {
     required this.onSelectMonth,
   });
 
-  static const double _plotHeight = 132;
-  static const double _maxScaleDays = 31;
-  static const List<int> _yTicks = <int>[30, 25, 20, 15, 10, 5, 0];
-
   final List<MonthlyStudyCount> counts;
   final MonthlyStudyCount? bestMonth;
   final int selectedMonth;
@@ -909,10 +905,10 @@ class _MonthlyAttendanceBarChart extends StatelessWidget {
     }
     final isSelectedBest =
         bestMonth != null && bestMonth!.month == selectedItem.month;
-    final tooltipAlignX = counts.length <= 1
-        ? 0.0
-        : (-1.0 + 2.0 * (selectedIndex / (counts.length - 1)))
-            .clamp(-0.88, 0.88);
+    final half = (counts.length + 1) ~/ 2;
+    final leftCounts = counts.sublist(0, half);
+    final rightCounts =
+        half < counts.length ? counts.sublist(half) : const <MonthlyStudyCount>[];
 
     return Column(
       key: const Key('yearly_monthly_bar_chart'),
@@ -924,7 +920,7 @@ class _MonthlyAttendanceBarChart extends StatelessWidget {
               '월별 학습 일수',
               style: AppTextStyles.title(context).copyWith(fontSize: 16),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: AppSpacing.innerGap),
             Expanded(
               child: Align(
                 alignment: Alignment.centerRight,
@@ -967,37 +963,39 @@ class _MonthlyAttendanceBarChart extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AppSpacing.innerGap),
-        AnimatedAlign(
-          duration: const Duration(milliseconds: 240),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment(tooltipAlignX, 0.0),
-          child: Container(
-            key: const Key('monthly_bar_tooltip'),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: palette.surface,
-              borderRadius: BorderRadius.circular(AppRadius.control),
-              border: Border.all(color: palette.primary, width: 1),
+        Container(
+          key: const Key('monthly_bar_tooltip'),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: palette.surfaceElevated,
+            borderRadius: BorderRadius.circular(AppRadius.control),
+            border: Border.all(
+              color: palette.primary.withValues(alpha: 0.45),
+              width: 1,
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  '${selectedItem.month}월 · ${selectedItem.recordedDays}일',
-                  style: AppTextStyles.tabular(
-                    AppTextStyles.caption(context).copyWith(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: palette.textPrimary,
-                    ),
+          ),
+          child: Row(
+            children: <Widget>[
+              Text(
+                '${selectedItem.month}월 · ${selectedItem.recordedDays}일',
+                style: AppTextStyles.tabular(
+                  AppTextStyles.caption(context).copyWith(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textPrimary,
                   ),
                 ),
-                Text(
+              ),
+              const SizedBox(width: AppSpacing.innerGap),
+              Expanded(
+                child: Text(
                   deltaLabel,
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: AppTextStyles.tabular(
                     AppTextStyles.caption(context).copyWith(
-                      fontSize: 10,
+                      fontSize: 10.5,
                       fontWeight: FontWeight.w700,
                       color: (deltaDays != null && deltaDays > 0)
                           ? palette.primary
@@ -1005,121 +1003,52 @@ class _MonthlyAttendanceBarChart extends StatelessWidget {
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: AppSpacing.innerGap),
+        const SizedBox(height: AppSpacing.cardPadding),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            SizedBox(
-              width: 24,
-              height: _plotHeight + 14,
-              child: Stack(
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  for (final tick in _yTicks)
-                    Positioned(
-                      left: 0,
-                      right: 4,
-                      top: 7 +
-                          _plotHeight * (1 - tick / _maxScaleDays) -
-                          6,
-                      height: 12,
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: Text(
-                          '$tick',
-                          style: AppTextStyles.tabular(
-                            AppTextStyles.caption(context).copyWith(
-                              fontSize: 10,
-                              color: palette.textMuted,
-                              height: 1.0,
-                            ),
-                          ),
-                        ),
-                      ),
+                  for (var i = 0; i < leftCounts.length; i++) ...<Widget>[
+                    if (i > 0) const SizedBox(height: AppSpacing.innerGap),
+                    _MonthlyCapsuleGaugeRow(
+                      item: leftCounts[i],
+                      isBest: bestMonth != null &&
+                          bestMonth!.month == leftCounts[i].month,
+                      isSelected: leftCounts[i].month == selectedMonth,
+                      onTap: () => onSelectMonth(leftCounts[i].month),
                     ),
+                  ],
                 ],
               ),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 7),
-                    child: SizedBox(
-                      height: _plotHeight,
-                      child: Stack(
-                        children: <Widget>[
-                          Positioned.fill(
-                            child: CustomPaint(
-                              painter: _MonthlyGridPainter(
-                                gridColor: palette.border,
-                                ticks: _yTicks,
-                                maxDays: _maxScaleDays,
-                              ),
-                            ),
-                          ),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: <Widget>[
-                              for (final item in counts)
-                                Expanded(
-                                  child: _MonthlyBarColumn(
-                                    item: item,
-                                    plotHeight: _plotHeight,
-                                    maxScaleDays: _maxScaleDays,
-                                    isBest: bestMonth != null &&
-                                        bestMonth!.month == item.month,
-                                    isSelected: item.month == selectedMonth,
-                                    onTap: () => onSelectMonth(item.month),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
+                  for (var i = 0; i < rightCounts.length; i++) ...<Widget>[
+                    if (i > 0) const SizedBox(height: AppSpacing.innerGap),
+                    _MonthlyCapsuleGaugeRow(
+                      item: rightCounts[i],
+                      isBest: bestMonth != null &&
+                          bestMonth!.month == rightCounts[i].month,
+                      isSelected: rightCounts[i].month == selectedMonth,
+                      onTap: () => onSelectMonth(rightCounts[i].month),
                     ),
-                  ),
-                  SizedBox(
-                    height: 18,
-                    child: Row(
-                      children: <Widget>[
-                        for (final item in counts)
-                          Expanded(
-                            child: Center(
-                              child: Text(
-                                '${item.month}',
-                                style: AppTextStyles.tabular(
-                                  AppTextStyles.caption(context).copyWith(
-                                    fontSize: 10,
-                                    fontWeight: (item.month == selectedMonth ||
-                                            (bestMonth != null &&
-                                                bestMonth!.month == item.month))
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                    color: (bestMonth != null &&
-                                            bestMonth!.month == item.month)
-                                        ? palette.primary
-                                        : item.month == selectedMonth
-                                            ? palette.textPrimary
-                                            : palette.textMuted,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
+                  ],
                 ],
               ),
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.elementGap),
+        const SizedBox(height: AppSpacing.cardPadding),
         Container(
           key: const Key('monthly_selected_detail'),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -1141,7 +1070,7 @@ class _MonthlyAttendanceBarChart extends StatelessWidget {
                 ),
               ),
               if (isSelectedBest) ...<Widget>[
-                const SizedBox(width: 8),
+                const SizedBox(width: AppSpacing.innerGap),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 7,
@@ -1170,49 +1099,15 @@ class _MonthlyAttendanceBarChart extends StatelessWidget {
   }
 }
 
-class _MonthlyGridPainter extends CustomPainter {
-  const _MonthlyGridPainter({
-    required this.gridColor,
-    required this.ticks,
-    required this.maxDays,
-  });
-
-  final Color gridColor;
-  final List<int> ticks;
-  final double maxDays;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = gridColor.withValues(alpha: 0.45)
-      ..strokeWidth = 0.8;
-    for (final tick in ticks) {
-      final y = size.height * (1 - tick / maxDays);
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _MonthlyGridPainter oldDelegate) {
-    return gridColor != oldDelegate.gridColor ||
-        maxDays != oldDelegate.maxDays ||
-        !listEquals(ticks, oldDelegate.ticks);
-  }
-}
-
-class _MonthlyBarColumn extends StatelessWidget {
-  const _MonthlyBarColumn({
+class _MonthlyCapsuleGaugeRow extends StatelessWidget {
+  const _MonthlyCapsuleGaugeRow({
     required this.item,
-    required this.plotHeight,
-    required this.maxScaleDays,
     required this.isBest,
     required this.isSelected,
     required this.onTap,
   });
 
   final MonthlyStudyCount item;
-  final double plotHeight;
-  final double maxScaleDays;
   final bool isBest;
   final bool isSelected;
   final VoidCallback onTap;
@@ -1220,58 +1115,137 @@ class _MonthlyBarColumn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final capacityHeight = (plotHeight * (item.totalDays / maxScaleDays))
-        .clamp(0.0, plotHeight);
-    final filledHeight = (plotHeight * (item.recordedDays / maxScaleDays))
-        .clamp(0.0, capacityHeight);
-
+    final hasDays = item.recordedDays > 0;
+    final fillRatio = hasDays ? math.max(item.ratio, 0.06).clamp(0.0, 1.0) : 0.0;
     final Color fillColor;
     if (isBest) {
       fillColor = palette.primary;
     } else if (isSelected) {
-      fillColor = palette.primary.withValues(alpha: 0.72);
+      fillColor = palette.primary.withValues(alpha: 0.8);
     } else {
-      fillColor = palette.primary.withValues(alpha: 0.38);
+      fillColor = palette.primary.withValues(alpha: 0.55);
     }
 
     return PressableScale(
-      pressedScale: 0.94,
-      child: GestureDetector(
-        key: Key('monthly_bar_${item.month}'),
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: SizedBox(
-          height: plotHeight,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2.5),
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: Stack(
-                alignment: Alignment.bottomCenter,
-                children: <Widget>[
-                  Container(
-                    height: capacityHeight,
-                    decoration: BoxDecoration(
-                      color: palette.surfaceElevated.withValues(alpha: 0.7),
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(6),
-                      ),
-                    ),
-                  ),
-                  if (filledHeight > 0)
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 260),
-                      curve: Curves.easeOutCubic,
-                      height: filledHeight,
-                      decoration: BoxDecoration(
-                        color: fillColor,
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(6),
+      pressedScale: 0.96,
+      child: Material(
+        color: isSelected
+            ? palette.primaryTint.withValues(alpha: 0.5)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.hardEdge,
+        child: InkWell(
+          key: Key('monthly_bar_${item.month}'),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: isSelected ? palette.primary : Colors.transparent,
+                width: 1,
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Text(
+                      '${item.month}월',
+                      style: AppTextStyles.tabular(
+                        AppTextStyles.caption(context).copyWith(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: (isBest || isSelected)
+                              ? palette.primary
+                              : palette.textPrimary,
                         ),
                       ),
                     ),
-                ],
-              ),
+                    if (isBest) ...<Widget>[
+                      const SizedBox(width: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.primary,
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                        ),
+                        child: Text(
+                          '최다',
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            height: 1.15,
+                            fontWeight: FontWeight.w700,
+                            color: palette.onPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            hasDays
+                                ? '${item.recordedDays}/${item.totalDays}일 ${item.percent}%'
+                                : '0/${item.totalDays}일',
+                            style: AppTextStyles.tabular(
+                              AppTextStyles.caption(context).copyWith(
+                                fontSize: 10.5,
+                                fontWeight:
+                                    hasDays ? FontWeight.w700 : FontWeight.w500,
+                                color: !hasDays
+                                    ? palette.textMuted
+                                    : (isBest || isSelected)
+                                        ? palette.primary
+                                        : palette.textBody,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 5),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  child: SizedBox(
+                    height: 7,
+                    width: double.infinity,
+                    child: ColoredBox(
+                      color: palette.border.withValues(alpha: 0.55),
+                      child: hasDays
+                          ? Align(
+                              alignment: Alignment.centerLeft,
+                              child: AnimatedFractionallySizedBox(
+                                duration: const Duration(milliseconds: 260),
+                                curve: Curves.easeOutCubic,
+                                widthFactor: fillRatio,
+                                heightFactor: 1,
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: fillColor,
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadius.pill),
+                                  ),
+                                ),
+                              ),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

@@ -2146,7 +2146,7 @@ void main() {
     expect(totalSeconds, 5400);
   });
 
-  testWidgets('모두의 시험 앱명, Y축 5단위(0~30) X축 1~12 월별 공부 일수 차트, 360px 양 테마 무오버플로우를 검증한다',
+  testWidgets('모두의 시험 앱명, 2열 미니 캡슐 진행 바 월별 학습 일수 차트, 360px 4테마 무오버플로우를 검증한다',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1.0;
@@ -2190,13 +2190,35 @@ void main() {
     expect(find.byKey(const Key('yearly_monthly_bar_chart')), findsOneWidget);
     expect(find.text('가장 열심히 한 달 · 4월 (20/30일)'), findsOneWidget);
 
-    for (final tick in <int>[0, 5, 10, 15, 20, 25, 30]) {
-      expect(find.text('$tick'), findsWidgets);
-    }
     for (var month = 1; month <= 12; month++) {
-      expect(find.byKey(Key('monthly_bar_$month')), findsOneWidget);
-      expect(find.text('$month'), findsWidgets);
+      final monthCard = find.byKey(Key('monthly_bar_$month'));
+      expect(monthCard, findsOneWidget);
+      expect(
+        find.descendant(of: monthCard, matching: find.text('$month월')),
+        findsOneWidget,
+      );
     }
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('monthly_bar_4')),
+        matching: find.text('최다'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('monthly_bar_4')),
+        matching: find.text('20/30일 67%'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('monthly_bar_1')),
+        matching: find.text('0/31일'),
+      ),
+      findsOneWidget,
+    );
 
     await tester.ensureVisible(find.byKey(const Key('monthly_bar_3')));
     await tester.pumpAndSettle();
@@ -2212,13 +2234,15 @@ void main() {
     );
     expect(tester.takeException(), isNull);
 
-    await tester.ensureVisible(
-      find.byKey(const Key('planner_toggle_theme_button')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('planner_toggle_theme_button')));
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
+    for (var i = 0; i < 4; i++) {
+      await tester.ensureVisible(
+        find.byKey(const Key('planner_toggle_theme_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('planner_toggle_theme_button')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
   });
 
   test('ExamSession.schoolYear 및 대학 1~4학년·전체 학점(4.5/4.3, 전공, P/NP, F) 집계를 검증한다', () {
