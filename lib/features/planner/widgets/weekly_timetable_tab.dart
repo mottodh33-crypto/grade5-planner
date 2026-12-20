@@ -235,7 +235,7 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
                       borderRadius: BorderRadius.circular(AppRadius.control),
                       side: BorderSide(color: palette.border, width: 1),
                     ),
-                    clipBehavior: Clip.antiAlias,
+                    clipBehavior: Clip.hardEdge,
                     child: InkWell(
                       key: Key('tt_copy_source_${candidates[i].pageKey}'),
                       onTap: () =>
@@ -708,7 +708,7 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
                 child: Material(
                 color: _isCompactView ? palette.primary : palette.surface,
                 borderRadius: BorderRadius.circular(AppRadius.pill),
-                clipBehavior: Clip.antiAlias,
+                clipBehavior: Clip.hardEdge,
                 child: InkWell(
                   key: const Key('tt_compact_view_button'),
                   onTap: () {
@@ -768,7 +768,7 @@ class _WeeklyTimetableTabState extends State<WeeklyTimetableTab> {
               borderRadius: BorderRadius.circular(AppRadius.card),
               border: Border.all(color: palette.border, width: 1),
             ),
-            clipBehavior: Clip.antiAlias,
+            clipBehavior: Clip.hardEdge,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
@@ -983,7 +983,7 @@ class _ModeMicroChip extends StatelessWidget {
     return Material(
       color: selected ? palette.primaryTint : palette.surfaceElevated,
       borderRadius: BorderRadius.circular(AppRadius.pill),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -1566,7 +1566,7 @@ class _ScopePillButton extends StatelessWidget {
     return Material(
       color: selected ? palette.primaryTint : palette.surfaceElevated,
       borderRadius: BorderRadius.circular(10),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
@@ -1944,7 +1944,7 @@ class _WeeklyTimetableGrid extends StatelessWidget {
       child: Material(
         color: hasCover ? palette.surfaceElevated : subjectColor,
         borderRadius: BorderRadius.circular(2),
-        clipBehavior: Clip.antiAlias,
+        clipBehavior: Clip.hardEdge,
         child: InkWell(
           key: Key('tt_block_${block.id}'),
           onTap: () => onTapBlock(block),
@@ -2701,7 +2701,7 @@ class _BatchSubjectPhotoSheetState extends State<_BatchSubjectPhotoSheet> {
                                     width: 1,
                                   ),
                                 ),
-                                clipBehavior: Clip.antiAlias,
+                                clipBehavior: Clip.hardEdge,
                                 child: img?.base64Data != null
                                     ? _Base64CoverImage(
                                         base64Data: img!.base64Data!,
@@ -3423,7 +3423,7 @@ class _MiniChoiceChip extends StatelessWidget {
           width: 1,
         ),
       ),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: InkWell(
         onTap: onTap,
         child: Padding(

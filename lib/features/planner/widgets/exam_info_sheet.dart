@@ -212,7 +212,7 @@ class _ExamInfoSheetState extends State<_ExamInfoSheet> {
                     borderRadius: BorderRadius.circular(AppRadius.control),
                     side: BorderSide(color: palette.border, width: 1),
                   ),
-                  clipBehavior: Clip.antiAlias,
+                  clipBehavior: Clip.hardEdge,
                   child: InkWell(
                     key: const Key('exam_date_picker_button'),
                     onTap: _pickDate,

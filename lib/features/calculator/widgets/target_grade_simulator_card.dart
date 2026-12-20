@@ -392,7 +392,7 @@ class _StepButton extends StatelessWidget {
     return Material(
       color: palette.surfaceElevated,
       borderRadius: BorderRadius.circular(10),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: InkWell(
         key: buttonKey,
         onTap: onTap,
@@ -435,7 +435,7 @@ class _SimPillButton extends StatelessWidget {
     return Material(
       color: selected ? palette.primary : palette.surfaceElevated,
       borderRadius: BorderRadius.circular(10),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: InkWell(
         key: buttonKey,
         onTap: onTap,

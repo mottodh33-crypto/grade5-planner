@@ -322,7 +322,7 @@ class _MonthlyFocusHeatmapCardState extends State<MonthlyFocusHeatmapCard> {
                         return Material(
                           color: fill,
                           borderRadius: BorderRadius.circular(8),
-                          clipBehavior: Clip.antiAlias,
+                          clipBehavior: Clip.hardEdge,
                           child: InkWell(
                             key: Key('monthly_heatmap_day_$cellKey'),
                             onTap: () {
@@ -456,7 +456,7 @@ class _MonthlyFocusHeatmapCardState extends State<MonthlyFocusHeatmapCard> {
                 Material(
                   color: palette.surfaceElevated,
                   borderRadius: BorderRadius.circular(AppRadius.pill),
-                  clipBehavior: Clip.antiAlias,
+                  clipBehavior: Clip.hardEdge,
                   child: InkWell(
                     key: const Key('monthly_heatmap_jump_button'),
                     onTap: () {
@@ -510,7 +510,7 @@ class _MonthNavButton extends StatelessWidget {
     return Material(
       color: palette.surfaceElevated,
       borderRadius: BorderRadius.circular(8),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: InkWell(
         key: buttonKey,
         onTap: onTap,

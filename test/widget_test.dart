@@ -27,6 +27,7 @@ import 'package:grade5_planner/theme/app_tokens.dart';
 import 'package:grade5_planner/utils/focus_time_formatter.dart';
 import 'package:grade5_planner/utils/yearly_rgb_palette.dart';
 import 'package:grade5_planner/widgets/animated_bottom_nav_bar.dart';
+import 'package:grade5_planner/widgets/pressable_scale.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -5462,6 +5463,63 @@ void main() {
 
     expect(find.textContaining('복원 테스트 메모'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Lazy IndexedStack 탭 유지 및 PressableScale 스크롤 드래그 자동 취소를 검증한다', (
+    WidgetTester tester,
+  ) async {
+    // 1) AppShell Lazy IndexedStack: 방문 전 미생성, 방문 후 상태 유지
+    await tester.pumpWidget(const Grade5PlannerApp(enableMobileAds: false));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(IndexedStack), findsOneWidget);
+    expect(
+      find.byKey(const Key('weekly_timetable_grid'), skipOffstage: false),
+      findsNothing,
+    );
+
+    await _goBottomTab(tester, '시간표');
+    expect(find.byKey(const Key('weekly_timetable_grid')), findsOneWidget);
+
+    await _goBottomTab(tester, '순공');
+    expect(
+      find.byKey(const Key('weekly_timetable_grid'), skipOffstage: false),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+
+    // 2) PressableScale: 터치 다운 시 축소, 8px 초과 드래그 시 즉시 1.0 복귀
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: PressableScale(
+              pressedScale: 0.90,
+              child: SizedBox(width: 120, height: 48),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(PressableScale)),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+      tester.widget<AnimatedScale>(find.byType(AnimatedScale)).scale,
+      0.90,
+    );
+
+    await gesture.moveBy(const Offset(0, 20));
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(
+      tester.widget<AnimatedScale>(find.byType(AnimatedScale)).scale,
+      1.0,
+    );
+    await gesture.up();
+    await tester.pumpAndSettle();
   });
 }
 

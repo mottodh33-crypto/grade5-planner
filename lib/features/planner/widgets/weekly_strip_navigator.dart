@@ -178,7 +178,7 @@ class _WeeklyStripNavigatorState extends State<WeeklyStripNavigator> {
               Material(
                 color: palette.primaryTint,
                 borderRadius: BorderRadius.circular(AppRadius.pill),
-                clipBehavior: Clip.antiAlias,
+                clipBehavior: Clip.hardEdge,
                 child: InkWell(
                   key: const Key('week_code_badge'),
                   onTap: _toggleWeeklySummary,
@@ -254,7 +254,7 @@ class _WeeklyStripNavigatorState extends State<WeeklyStripNavigator> {
                     ? palette.primary
                     : palette.background,
                 borderRadius: BorderRadius.circular(AppRadius.pill),
-                clipBehavior: Clip.antiAlias,
+                clipBehavior: Clip.hardEdge,
                 child: InkWell(
                   key: const Key('week_summary_toggle'),
                   onTap: _toggleWeeklySummary,
@@ -369,7 +369,7 @@ class _WeeklyStripNavigatorState extends State<WeeklyStripNavigator> {
                     Material(
                       color: palette.background,
                       borderRadius: BorderRadius.circular(AppRadius.pill),
-                      clipBehavior: Clip.antiAlias,
+                      clipBehavior: Clip.hardEdge,
                       child: InkWell(
                         key: const Key('week_start_day_toggle'),
                         onTap: () {
@@ -569,7 +569,7 @@ class _WeekNavIconButton extends StatelessWidget {
       child: Material(
         color: palette.background,
         borderRadius: BorderRadius.circular(8),
-        clipBehavior: Clip.antiAlias,
+        clipBehavior: Clip.hardEdge,
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(8),
@@ -626,7 +626,7 @@ class _WeekDayCell extends StatelessWidget {
     return Material(
       color: background,
       borderRadius: BorderRadius.circular(10),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),

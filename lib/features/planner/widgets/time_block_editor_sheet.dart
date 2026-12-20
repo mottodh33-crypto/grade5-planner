@@ -386,7 +386,7 @@ class _TimeBlockEditorSheetState extends State<_TimeBlockEditorSheet> {
                             Material(
                               color: palette.background,
                               borderRadius: BorderRadius.circular(6),
-                              clipBehavior: Clip.antiAlias,
+                              clipBehavior: Clip.hardEdge,
                               child: InkWell(
                                 key: const Key('tb_add_subject'),
                                 onTap: _handleQuickAddSubject,
@@ -447,7 +447,7 @@ class _TimeBlockEditorSheetState extends State<_TimeBlockEditorSheet> {
                                 child: Material(
                                   color: Colors.transparent,
                                   borderRadius: BorderRadius.circular(8),
-                                  clipBehavior: Clip.antiAlias,
+                                  clipBehavior: Clip.hardEdge,
                                   child: InkWell(
                                     key: Key('tb_color_$index'),
                                     onTap: () => _handleChangeColor(index),
@@ -680,7 +680,7 @@ class _QuickColorPickerSheet extends StatelessWidget {
                             child: Material(
                               color: Colors.transparent,
                               borderRadius: BorderRadius.circular(10),
-                              clipBehavior: Clip.antiAlias,
+                              clipBehavior: Clip.hardEdge,
                               child: InkWell(
                                 key: Key('quick_color_$index'),
                                 onTap: () {
@@ -789,7 +789,7 @@ class _SubjectPickChip extends StatelessWidget {
     return Material(
       color: fillColor,
       borderRadius: BorderRadius.circular(6),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(6),
@@ -945,7 +945,7 @@ class _MiniStepButton extends StatelessWidget {
     return Material(
       color: palette.surface,
       borderRadius: BorderRadius.circular(8),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: InkWell(
         key: buttonKey,
         onTap: enabled ? onTap : null,
@@ -997,7 +997,7 @@ class _DurationPresetChip extends StatelessWidget {
     return Material(
       color: selected ? palette.primary : palette.surface,
       borderRadius: BorderRadius.circular(AppRadius.pill),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadius.pill),

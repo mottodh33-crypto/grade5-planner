@@ -31,7 +31,7 @@ class ThemeModeButton extends StatelessWidget {
         child: Material(
         color: palette.surfaceElevated,
         borderRadius: BorderRadius.circular(AppRadius.pill),
-        clipBehavior: Clip.antiAlias,
+        clipBehavior: Clip.hardEdge,
         child: InkWell(
           key: buttonKey,
           onTap: () {

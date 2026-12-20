@@ -267,7 +267,7 @@ class _FocusComparisonCardState extends State<FocusComparisonCard> {
                       ? palette.primaryTint
                       : palette.background,
                   borderRadius: BorderRadius.circular(AppRadius.pill),
-                  clipBehavior: Clip.antiAlias,
+                  clipBehavior: Clip.hardEdge,
                   child: InkWell(
                     key: const Key('focus_toggle_exam_in_focus'),
                     onTap: () {
@@ -666,7 +666,7 @@ class _FocusComparisonCardState extends State<FocusComparisonCard> {
               borderRadius: BorderRadius.circular(AppRadius.control),
               border: Border.all(color: palette.border, width: 1),
             ),
-            clipBehavior: Clip.antiAlias,
+            clipBehavior: Clip.hardEdge,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
@@ -1065,7 +1065,7 @@ class _FocusQuoteStrip extends StatelessWidget {
     return Material(
       color: palette.background,
       borderRadius: BorderRadius.circular(AppRadius.control),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: InkWell(
         key: const Key('edit_quote_button'),
         onTap: () {

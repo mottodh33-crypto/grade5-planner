@@ -284,7 +284,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   ? palette.surface
                   : palette.surface.withValues(alpha: 0.72),
               borderRadius: BorderRadius.circular(AppRadius.card),
-              clipBehavior: Clip.antiAlias,
+              clipBehavior: Clip.hardEdge,
               child: InkWell(
                 key: Key('onboarding_track_${track.name}'),
                 onTap: () => _selectTrack(track),
@@ -498,7 +498,7 @@ class _ChoiceChipPill extends StatelessWidget {
     return Material(
       color: selected ? palette.primary : palette.background,
       borderRadius: BorderRadius.circular(AppRadius.pill),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: InkWell(
         key: chipKey,
         onTap: onTap,

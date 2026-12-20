@@ -415,7 +415,7 @@ class _SubjectBreakdownRow extends StatelessWidget {
             color: palette.border,
             borderRadius: BorderRadius.circular(AppRadius.pill),
           ),
-          clipBehavior: Clip.antiAlias,
+          clipBehavior: Clip.hardEdge,
           child: Align(
             alignment: Alignment.centerLeft,
             child: FractionallySizedBox(

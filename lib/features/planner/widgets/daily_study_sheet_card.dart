@@ -430,7 +430,7 @@ class _PaperSummaryHeader extends StatelessWidget {
         Material(
           color: isCompactView ? palette.primary : palette.background,
           borderRadius: BorderRadius.circular(AppRadius.pill),
-          clipBehavior: Clip.antiAlias,
+          clipBehavior: Clip.hardEdge,
           child: InkWell(
             key: const Key('planner_compact_view_toggle'),
             onTap: () {
@@ -554,7 +554,7 @@ class _TimetablePaletteBar extends StatelessWidget {
                   child: Material(
                     color: palette.background,
                     borderRadius: BorderRadius.circular(6),
-                    clipBehavior: Clip.antiAlias,
+                    clipBehavior: Clip.hardEdge,
                     child: InkWell(
                       key: const Key('tt_palette_add_subject'),
                       onTap: onAddSubject,
@@ -588,7 +588,7 @@ class _TimetablePaletteBar extends StatelessWidget {
           child: Material(
             color: palette.surface,
             borderRadius: BorderRadius.circular(8),
-            clipBehavior: Clip.antiAlias,
+            clipBehavior: Clip.hardEdge,
             child: InkWell(
               key: const Key('tt_quick_color_button'),
               onTap: onQuickColorChange,
@@ -624,7 +624,7 @@ class _TimetablePaletteBar extends StatelessWidget {
           child: Material(
             color: palette.surface,
             borderRadius: BorderRadius.circular(8),
-            clipBehavior: Clip.antiAlias,
+            clipBehavior: Clip.hardEdge,
             child: InkWell(
               key: const Key('tt_add_time_block_button'),
               onTap: onQuickAddTimeBlock,
@@ -665,7 +665,7 @@ class _TimetablePaletteBar extends StatelessWidget {
           child: Material(
             color: isEraser ? palette.primary : palette.surface,
             borderRadius: BorderRadius.circular(8),
-            clipBehavior: Clip.antiAlias,
+            clipBehavior: Clip.hardEdge,
             child: InkWell(
               key: const Key('tt_tool_eraser'),
               onTap: onToggleEraser,
@@ -698,7 +698,7 @@ class _TimetablePaletteBar extends StatelessWidget {
           child: Material(
             color: isScrollMode ? palette.primary : palette.surface,
             borderRadius: BorderRadius.circular(8),
-            clipBehavior: Clip.antiAlias,
+            clipBehavior: Clip.hardEdge,
             child: InkWell(
               key: const Key('tt_tool_scroll_lock'),
               onTap: onToggleScrollLock,
@@ -769,7 +769,7 @@ class _PaletteHighlighterChip extends StatelessWidget {
     return Material(
       color: fillColor,
       borderRadius: BorderRadius.circular(6),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(6),
@@ -889,7 +889,7 @@ class _SlotSpanInfoBadge extends StatelessWidget {
           Material(
             color: palette.primaryTint,
             borderRadius: BorderRadius.circular(AppRadius.pill),
-            clipBehavior: Clip.antiAlias,
+            clipBehavior: Clip.hardEdge,
             child: InkWell(
               key: const Key('tt_slot_info_edit'),
               onTap: onEdit,
@@ -1007,7 +1007,7 @@ class _PaperPlannerSpread extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.control),
         border: Border.all(color: palette.border, width: 1),
       ),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: IntrinsicHeight(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1394,7 +1394,7 @@ class _SubjectTodoGroup extends StatelessWidget {
                 child: Material(
                   color: highlighterColor,
                   borderRadius: BorderRadius.circular(6),
-                  clipBehavior: Clip.antiAlias,
+                  clipBehavior: Clip.hardEdge,
                   child: InkWell(
                     key: Key('planner_subject_tag_${subject.id}'),
                     onTap: onSelectHighlighter,
@@ -1691,7 +1691,7 @@ class _LegacyTagTodoGroup extends StatelessWidget {
                 child: Material(
                   color: tagColor,
                   borderRadius: BorderRadius.circular(6),
-                  clipBehavior: Clip.antiAlias,
+                  clipBehavior: Clip.hardEdge,
                   child: InkWell(
                     onTap: onPromoteTag,
                     borderRadius: BorderRadius.circular(6),

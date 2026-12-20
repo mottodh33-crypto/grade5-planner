@@ -247,7 +247,7 @@ class _SubjectFormSheetState extends State<_SubjectFormSheet> {
                                           color: Colors.transparent,
                                           borderRadius:
                                               BorderRadius.circular(8),
-                                          clipBehavior: Clip.antiAlias,
+                                          clipBehavior: Clip.hardEdge,
                                           child: InkWell(
                                             key: Key('subject_color_$index'),
                                             onTap: () {
@@ -478,7 +478,7 @@ class _SubjectFormSheetState extends State<_SubjectFormSheet> {
                                         width: 1,
                                       ),
                                     ),
-                                    clipBehavior: Clip.antiAlias,
+                                    clipBehavior: Clip.hardEdge,
                                     child: InkWell(
                                       key: Key('target_grade_$grade'),
                                       onTap: () {
@@ -590,7 +590,7 @@ class _StepperButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppRadius.control),
           side: BorderSide(color: palette.border, width: 1),
         ),
-        clipBehavior: Clip.antiAlias,
+        clipBehavior: Clip.hardEdge,
         child: InkWell(
           onTap: enabled
               ? () {

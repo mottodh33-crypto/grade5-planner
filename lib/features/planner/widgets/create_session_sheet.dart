@@ -188,7 +188,7 @@ class _CreateSessionSheetState extends State<_CreateSessionSheet> {
                                 width: 1,
                               ),
                             ),
-                            clipBehavior: Clip.antiAlias,
+                            clipBehavior: Clip.hardEdge,
                             child: InkWell(
                               key: Key('create_session_year_$year'),
                               onTap: () {
@@ -241,7 +241,7 @@ class _CreateSessionSheetState extends State<_CreateSessionSheet> {
                       borderRadius: BorderRadius.circular(AppRadius.control),
                       side: BorderSide(color: palette.border, width: 1),
                     ),
-                    clipBehavior: Clip.antiAlias,
+                    clipBehavior: Clip.hardEdge,
                     child: InkWell(
                       key: const Key('new_session_date_button'),
                       onTap: _pickDate,
@@ -288,7 +288,7 @@ class _CreateSessionSheetState extends State<_CreateSessionSheet> {
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(AppRadius.control),
                       ),
-                      clipBehavior: Clip.antiAlias,
+                      clipBehavior: Clip.hardEdge,
                       child: InkWell(
                         key: const Key('copy_subjects_checkbox'),
                         onTap: () {

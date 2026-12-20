@@ -451,7 +451,7 @@ class _HsYearTabButton extends StatelessWidget {
       child: Material(
         color: selected ? palette.primaryTint : palette.surfaceElevated,
         borderRadius: BorderRadius.circular(11),
-        clipBehavior: Clip.antiAlias,
+        clipBehavior: Clip.hardEdge,
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(11),
@@ -546,7 +546,7 @@ class _AssignYearPill extends StatelessWidget {
           width: 1,
         ),
       ),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: InkWell(
         onTap: onTap,
         child: Padding(

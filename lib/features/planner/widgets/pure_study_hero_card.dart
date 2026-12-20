@@ -119,7 +119,7 @@ class PureStudyHeroCard extends StatelessWidget {
               Material(
                 color: palette.primaryTint,
                 borderRadius: BorderRadius.circular(AppRadius.pill),
-                clipBehavior: Clip.antiAlias,
+                clipBehavior: Clip.hardEdge,
                 child: InkWell(
                   key: const Key('edit_daily_goal_button'),
                   onTap: () {
@@ -242,7 +242,7 @@ class PureStudyHeroCard extends StatelessWidget {
                         ? palette.primary
                         : palette.surface,
                     borderRadius: BorderRadius.circular(AppRadius.pill),
-                    clipBehavior: Clip.antiAlias,
+                    clipBehavior: Clip.hardEdge,
                     child: InkWell(
                       key: const Key('hero_toggle_exam_in_focus'),
                       onTap: () {
@@ -627,7 +627,7 @@ class _DailyGoalSheetState extends State<_DailyGoalSheet> {
                             ? palette.primaryTint
                             : palette.surfaceElevated,
                         borderRadius: BorderRadius.circular(AppRadius.pill),
-                        clipBehavior: Clip.antiAlias,
+                        clipBehavior: Clip.hardEdge,
                         child: InkWell(
                           key: Key('goal_preset_$h'),
                           onTap: () => _selectPreset(h),

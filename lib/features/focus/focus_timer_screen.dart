@@ -1051,7 +1051,7 @@ class _TimerControlPill extends StatelessWidget {
       child: Material(
         color: active ? palette.primaryTint : palette.surface,
         borderRadius: BorderRadius.circular(10),
-        clipBehavior: Clip.antiAlias,
+        clipBehavior: Clip.hardEdge,
         child: InkWell(
           key: buttonKey,
           onTap: onTap,
@@ -1185,7 +1185,7 @@ class _FocusDndBanner extends StatelessWidget {
                 child: Material(
                   color: autoDndEnabled ? palette.primary : palette.background,
                   borderRadius: BorderRadius.circular(AppRadius.pill),
-                  clipBehavior: Clip.antiAlias,
+                  clipBehavior: Clip.hardEdge,
                   child: InkWell(
                     key: const Key('focus_dnd_toggle_button'),
                     onTap: onToggleAutoDnd,
@@ -1227,7 +1227,7 @@ class _FocusDndBanner extends StatelessWidget {
               child: Material(
                 color: palette.primaryTint,
                 borderRadius: BorderRadius.circular(AppRadius.pill),
-                clipBehavior: Clip.antiAlias,
+                clipBehavior: Clip.hardEdge,
                 child: InkWell(
                   key: const Key('focus_dnd_permission_button'),
                   onTap: onOpenSettings,

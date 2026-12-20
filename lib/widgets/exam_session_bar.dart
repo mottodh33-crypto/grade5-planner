@@ -44,7 +44,7 @@ class ExamSessionBar extends StatelessWidget {
               borderRadius: BorderRadius.circular(AppRadius.pill),
               side: BorderSide(color: palette.border, width: 1),
             ),
-            clipBehavior: Clip.antiAlias,
+            clipBehavior: Clip.hardEdge,
             child: InkWell(
               key: const Key('add_session_button'),
               onTap: () {
@@ -101,7 +101,7 @@ class _SessionChip extends StatelessWidget {
             width: 1,
           ),
         ),
-        clipBehavior: Clip.antiAlias,
+        clipBehavior: Clip.hardEdge,
         child: InkWell(
           onTap: () {
             HapticFeedback.lightImpact();

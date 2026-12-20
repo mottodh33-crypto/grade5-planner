@@ -484,7 +484,7 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
                         Material(
                           color: palette.surfaceElevated,
                           borderRadius: BorderRadius.circular(AppRadius.pill),
-                          clipBehavior: Clip.antiAlias,
+                          clipBehavior: Clip.hardEdge,
                           child: InkWell(
                             key: const Key('rgb_pick_start_date_button'),
                             onTap: _pickJourneyStartDate,
@@ -682,7 +682,7 @@ class _YearlyRgbRingCardState extends State<YearlyRgbRingCard> {
                       child: Material(
                         color: palette.surfaceElevated,
                         borderRadius: BorderRadius.circular(AppRadius.pill),
-                        clipBehavior: Clip.antiAlias,
+                        clipBehavior: Clip.hardEdge,
                         child: InkWell(
                           key: const Key('rgb_today_color_pill'),
                           onTap: widget.onSelectDate != null

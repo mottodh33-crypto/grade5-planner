@@ -637,7 +637,7 @@ class _CsatTimerScreenState extends State<CsatTimerScreen>
                                   : palette.surface,
                               borderRadius:
                                   BorderRadius.circular(AppRadius.pill),
-                              clipBehavior: Clip.antiAlias,
+                              clipBehavior: Clip.hardEdge,
                               child: InkWell(
                                 key: const Key('csat_app_pin_toggle'),
                                 onTap: _isSaving ? null : _toggleAppPinning,

@@ -482,7 +482,7 @@ class _SubjectHighlighterChip extends StatelessWidget {
     return Material(
       color: fillColor,
       borderRadius: BorderRadius.circular(6),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(6),

@@ -299,7 +299,7 @@ class _ChoiceChipButton extends StatelessWidget {
             width: 1,
           ),
         ),
-        clipBehavior: Clip.antiAlias,
+        clipBehavior: Clip.hardEdge,
         child: InkWell(
           onTap: () {
             HapticFeedback.lightImpact();

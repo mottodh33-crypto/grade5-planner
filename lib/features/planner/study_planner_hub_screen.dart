@@ -519,7 +519,7 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                       borderRadius: BorderRadius.circular(
                                         AppRadius.pill,
                                       ),
-                                      clipBehavior: Clip.antiAlias,
+                                      clipBehavior: Clip.hardEdge,
                                       child: InkWell(
                                         key: const Key(
                                           'planner_share_card_button',
@@ -672,22 +672,20 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                   onEditQuote: () => _editQuote(context),
                                 ),
                                 const SizedBox(height: AppSpacing.sectionGap),
-                                RepaintBoundary(
-                                  child: WeeklyStripNavigator(
-                                    selectedDate: widget.selectedDate,
-                                    today: widget.today ?? DateTime.now(),
-                                    dailyPages: widget.dailyPages,
-                                    dailyFocusSeconds: widget.dailyFocusSeconds,
-                                    studyLogs: widget.studyLogs,
-                                    subjects: widget.allSubjects.isNotEmpty
-                                        ? widget.allSubjects
-                                        : subjects,
-                                    startOnMonday: widget.weekStartOnMonday,
-                                    onSelectDate: widget.onSelectDate,
-                                    onToggleStartOnMonday: (value) => widget
-                                        .onToggleWeekStartOnMonday
-                                        ?.call(value),
-                                  ),
+                                WeeklyStripNavigator(
+                                  selectedDate: widget.selectedDate,
+                                  today: widget.today ?? DateTime.now(),
+                                  dailyPages: widget.dailyPages,
+                                  dailyFocusSeconds: widget.dailyFocusSeconds,
+                                  studyLogs: widget.studyLogs,
+                                  subjects: widget.allSubjects.isNotEmpty
+                                      ? widget.allSubjects
+                                      : subjects,
+                                  startOnMonday: widget.weekStartOnMonday,
+                                  onSelectDate: widget.onSelectDate,
+                                  onToggleStartOnMonday: (value) => widget
+                                      .onToggleWeekStartOnMonday
+                                      ?.call(value),
                                 ),
                               ] else ...<Widget>[
                                 YearlyRgbRingCard(
@@ -706,18 +704,16 @@ class _StudyPlannerHubScreenState extends State<StudyPlannerHubScreen> {
                                   },
                                 ),
                                 const SizedBox(height: AppSpacing.sectionGap),
-                                RepaintBoundary(
-                                  child: MonthlyFocusHeatmapCard(
-                                    selectedDate: widget.selectedDate,
-                                    today: widget.today ?? DateTime.now(),
-                                    dailyFocusSeconds: widget.dailyFocusSeconds,
-                                    dailyPages: widget.dailyPages,
-                                    startOnMonday: widget.weekStartOnMonday,
-                                    onSelectDate: (date) {
-                                      widget.onSelectDate(date);
-                                      _selectTab(_PlannerHubTab.daily);
-                                    },
-                                  ),
+                                MonthlyFocusHeatmapCard(
+                                  selectedDate: widget.selectedDate,
+                                  today: widget.today ?? DateTime.now(),
+                                  dailyFocusSeconds: widget.dailyFocusSeconds,
+                                  dailyPages: widget.dailyPages,
+                                  startOnMonday: widget.weekStartOnMonday,
+                                  onSelectDate: (date) {
+                                    widget.onSelectDate(date);
+                                    _selectTab(_PlannerHubTab.daily);
+                                  },
                                 ),
                                 const SizedBox(height: AppSpacing.sectionGap),
                                 StudyStatsCard(

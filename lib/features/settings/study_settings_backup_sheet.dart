@@ -635,7 +635,7 @@ class _SettingsThemeChip extends StatelessWidget {
     return Material(
       color: selected ? palette.primary : palette.surface,
       borderRadius: BorderRadius.circular(10),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: InkWell(
         key: Key('settings_theme_${mode.name}'),
         onTap: onTap,

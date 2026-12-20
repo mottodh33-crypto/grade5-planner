@@ -75,6 +75,7 @@ class _AppShellState extends State<AppShell> {
 
   final ValueNotifier<int> _stateVersion = ValueNotifier<int>(0);
   int _currentIndex = 0;
+  final Set<int> _visitedTabs = <int>{0};
   List<ExamSession> _sessions = <ExamSession>[
     ExamSession(
       id: PlannerStorage.defaultSessionId,
@@ -814,7 +815,10 @@ class _AppShellState extends State<AppShell> {
     if (_currentIndex == index) return;
     HapticFeedback.lightImpact();
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() => _currentIndex = index);
+    setState(() {
+      _currentIndex = index;
+      _visitedTabs.add(index);
+    });
   }
 
   Future<void> _openCalculatorScreen({required bool universityMode}) async {
@@ -846,7 +850,19 @@ class _AppShellState extends State<AppShell> {
   }
 
   Widget _buildActiveTabBody(AppPalette palette) {
-    switch (_currentIndex) {
+    return IndexedStack(
+      index: _currentIndex,
+      children: List<Widget>.generate(
+        4,
+        (index) => _visitedTabs.contains(index)
+            ? _buildTabAt(index, palette)
+            : const SizedBox.shrink(),
+      ),
+    );
+  }
+
+  Widget _buildTabAt(int index, AppPalette palette) {
+    switch (index) {
       case 0:
         return PlannerScreen(
           sessions: _sessions,

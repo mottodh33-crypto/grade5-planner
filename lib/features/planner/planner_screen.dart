@@ -383,30 +383,26 @@ class _PlannerScreenState extends State<PlannerScreen> {
                         onOpenSettings: widget.onOpenSettings,
                       ),
                       const SizedBox(height: AppSpacing.cardPadding),
-                      RepaintBoundary(
-                        child: PureStudyHeroCard(
-                          selectedDateFocusSeconds:
-                              widget.selectedDateFocusSeconds,
-                          selectedDateSelfStudySeconds:
-                              widget.selectedDateSelfStudySeconds,
-                          selectedDateExamSeconds:
-                              widget.selectedDateExamSeconds,
-                          dailyGoalMinutes: widget.dailyGoalMinutes,
-                          dailyFocusSeconds: widget.dailyFocusSeconds,
-                          includeExamInFocus: widget.includeExamInFocus,
-                          onToggleIncludeExamInFocus: (include) =>
-                              widget.onToggleIncludeExamInFocus?.call(include),
-                          selectedDate: widget.selectedDate,
-                          today: (widget.clock ?? DateTime.now)(),
-                          isSelectedDateToday: widget.isSelectedDateToday,
-                          examInfo: examInfo,
-                          subjects: subjects,
-                          onJumpToday: widget.onJumpToday,
-                          onEditDailyGoal: () => _editDailyGoal(context),
-                          onQuickStartFocus: () =>
-                              _handleQuickStartFocus(context),
-                          onOpenShareCard: widget.onOpenShareCard,
-                        ),
+                      PureStudyHeroCard(
+                        selectedDateFocusSeconds:
+                            widget.selectedDateFocusSeconds,
+                        selectedDateSelfStudySeconds:
+                            widget.selectedDateSelfStudySeconds,
+                        selectedDateExamSeconds: widget.selectedDateExamSeconds,
+                        dailyGoalMinutes: widget.dailyGoalMinutes,
+                        dailyFocusSeconds: widget.dailyFocusSeconds,
+                        includeExamInFocus: widget.includeExamInFocus,
+                        onToggleIncludeExamInFocus: (include) =>
+                            widget.onToggleIncludeExamInFocus?.call(include),
+                        selectedDate: widget.selectedDate,
+                        today: (widget.clock ?? DateTime.now)(),
+                        isSelectedDateToday: widget.isSelectedDateToday,
+                        examInfo: examInfo,
+                        subjects: subjects,
+                        onJumpToday: widget.onJumpToday,
+                        onEditDailyGoal: () => _editDailyGoal(context),
+                        onQuickStartFocus: () => _handleQuickStartFocus(context),
+                        onOpenShareCard: widget.onOpenShareCard,
                       ),
                       const SizedBox(height: AppSpacing.sectionGap),
                       Row(
@@ -643,7 +639,7 @@ class _TopIconActionButton extends StatelessWidget {
       child: Material(
         color: palette.surfaceElevated,
         borderRadius: BorderRadius.circular(AppRadius.pill),
-        clipBehavior: Clip.antiAlias,
+        clipBehavior: Clip.hardEdge,
         child: InkWell(
           key: buttonKey,
           onTap: onTap,
@@ -681,7 +677,7 @@ class _IdentityStatusBar extends StatelessWidget {
     return Material(
       color: palette.surface.withValues(alpha: 0.72),
       borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: InkWell(
         key: const Key('identity_status_bar'),
         onTap: onOpenSettings,

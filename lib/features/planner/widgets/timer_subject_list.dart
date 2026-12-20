@@ -98,7 +98,7 @@ class TimerSubjectList extends StatelessWidget {
                           child: Material(
                             color: palette.surfaceElevated,
                             borderRadius: BorderRadius.circular(AppRadius.pill),
-                            clipBehavior: Clip.antiAlias,
+                            clipBehavior: Clip.hardEdge,
                             child: InkWell(
                               key: Key('quick_add_subject_$name'),
                               onTap: () {
@@ -246,7 +246,7 @@ class _TimerSubjectRow extends StatelessWidget {
           Material(
             color: accent,
             shape: const CircleBorder(),
-            clipBehavior: Clip.antiAlias,
+            clipBehavior: Clip.hardEdge,
             child: InkWell(
               key: Key('start_focus_${subject.id}'),
               onTap: () {
@@ -313,7 +313,7 @@ class _TimerSubjectRow extends StatelessWidget {
                                 borderRadius:
                                     BorderRadius.circular(AppRadius.pill),
                               ),
-                              clipBehavior: Clip.antiAlias,
+                              clipBehavior: Clip.hardEdge,
                               child: Align(
                                 alignment: Alignment.centerLeft,
                                 child: FractionallySizedBox(

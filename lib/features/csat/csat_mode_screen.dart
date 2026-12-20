@@ -857,7 +857,7 @@ class _ExamPresetSelectorCardState extends State<_ExamPresetSelectorCard> {
                     ? palette.primaryTint
                     : palette.background,
                 borderRadius: BorderRadius.circular(AppRadius.pill),
-                clipBehavior: Clip.antiAlias,
+                clipBehavior: Clip.hardEdge,
                 child: InkWell(
                   key: const Key('quick_exam_all_chip'),
                   onTap: _toggleExpanded,

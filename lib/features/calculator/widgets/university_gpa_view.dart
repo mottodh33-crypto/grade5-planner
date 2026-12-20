@@ -626,7 +626,7 @@ class _YearTabButton extends StatelessWidget {
             width: 1,
           ),
         ),
-        clipBehavior: Clip.antiAlias,
+        clipBehavior: Clip.hardEdge,
         child: InkWell(
           onTap: onTap,
           child: SizedBox(
@@ -735,7 +735,7 @@ class _SemesterChip extends StatelessWidget {
           width: 1,
         ),
       ),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: InkWell(
         onTap: onTap,
         child: Padding(
@@ -1069,7 +1069,7 @@ class _UniversityCourseSheetState extends State<_UniversityCourseSheet> {
                               width: 1,
                             ),
                           ),
-                          clipBehavior: Clip.antiAlias,
+                          clipBehavior: Clip.hardEdge,
                           child: InkWell(
                             key: Key('uni_form_grade_$g'),
                             onTap: () => setState(() => _grade = g),
@@ -1188,7 +1188,7 @@ class _FormChoiceChip extends StatelessWidget {
           width: 1,
         ),
       ),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.hardEdge,
       child: InkWell(
         onTap: onTap,
         child: SizedBox(
